@@ -334,6 +334,9 @@ class TestDetectAllWithProfile:
                 if (isinstance(r.patch, FixedAddressPatchDef) and r.patch.codeword
                         and r.patch.resolve(awp)[0] is None):
                     continue   # codeword absent from this build's layout
+                builds = getattr(r.patch, "builds", set())
+                if builds and awp.version_string not in builds:
+                    continue   # entry gated to an exact build (review B7)
                 assert patch_requires and not patch_requires.issubset(awp_platforms), \
                     (f"Patch '{r.patch.name}' returned NOT_APPLICABLE for AWP "
                      f"but applies_to={r.patch.applies_to} should match AWP platforms {awp_platforms}")

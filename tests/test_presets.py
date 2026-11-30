@@ -96,26 +96,12 @@ class TestRealROMs:
         after = report.plan_after
         assert not after.by_action(PlanAction.APPLY)          # nothing left to do
         assert rom.is_modified
-        # Known catalogue limitation (review A8): the 2.7T MSLUB entry's anchor
-        # IS the stock table, so once zeroed it cannot be re-detected and is
-        # reported MISSING instead of ALREADY.  Everything else must re-detect.
-        one_way = {"SAP MSLUB Airflow Table Zero (2.7T)"}
-        applied_jobs = {mp.member.job for mp in to_apply if mp.patch.name not in one_way}
-        assert {m.member.job for m in after.by_action(PlanAction.ALREADY)} >= applied_jobs
-        for mp in to_apply:
-            if mp.patch.name in one_way:
-                st = next(m for m in after.members if m.member.job == mp.member.job)
-                assert st.action == PlanAction.MISSING
+        assert {m.member.job for m in after.by_action(PlanAction.ALREADY)} >= \
+               {mp.member.job for mp in to_apply}
 
         back = SWAP_KEEP_MAF.revert(rom, Searcher(rom), prof)
         assert back.ok, back.failed
-        diff = {i for i, (a, b) in enumerate(zip(bytes(rom.data), original)) if a != b}
-        msl = [mp for mp in to_apply if mp.patch.name in one_way]
-        if msl:
-            site = msl[0].result.addr
-            assert diff and diff <= set(range(site, site + 14)), sorted(diff)[:5]
-        else:
-            assert not diff
+        assert bytes(rom.data) == original
 
     def test_dl_plan_detail(self):
         """06A build: CDLSHV does not exist (06a layout), the 2.7T-only and

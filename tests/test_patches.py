@@ -414,10 +414,10 @@ class TestRealROMPatches:
         from meseventool.needle import Searcher
         from meseventool.dpp import DPPExtractor
         from meseventool.ecu_id import identify
-        from meseventool.profiles import detect_profile
+        from meseventool.profiles import detect_rom_profile
         s = Searcher(dl_rom)
         s.find_dppx()
-        profile = detect_profile(identify(dl_rom), DPPExtractor(s).extract())
+        profile = detect_rom_profile(identify(dl_rom), DPPExtractor(s).extract())
         return detect_all(dl_rom, s, profile)
 
     def _get(self, results, name):
