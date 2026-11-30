@@ -318,7 +318,7 @@ class TestDetectAllWithProfile:
         from meseventool.patches import ALL_PATCHES
         rom     = make_rom()
         from meseventool.ecu_id import ECUIdentity
-        from meseventool.patches import FixedAddressPatchDef
+        from meseventool.patches import FixedAddressPatchDef, FaultPathPatchDef
         # A concrete AWP ROM identity: codeword patches resolve their address
         # from the build's layout (review A7), so the profile needs one.
         awp = PROFILE_AWP.with_rom_identity(
@@ -337,6 +337,8 @@ class TestDetectAllWithProfile:
                 builds = getattr(r.patch, "builds", set())
                 if builds and awp.version_string not in builds:
                     continue   # entry gated to an exact build (review B7)
+                if isinstance(r.patch, FaultPathPatchDef):
+                    continue   # fault-path table resolved per exact build
                 assert patch_requires and not patch_requires.issubset(awp_platforms), \
                     (f"Patch '{r.patch.name}' returned NOT_APPLICABLE for AWP "
                      f"but applies_to={r.patch.applies_to} should match AWP platforms {awp_platforms}")

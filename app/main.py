@@ -1584,6 +1584,11 @@ def selftest() -> int:
         if not loader.part_numbers():
             print("selftest: XDF has no part numbers")
             return 1
+        from meseventool import cdt
+        dl = cdt.layout_for("40/1/ME7.5/3/4019.20//24b/Dst03o/280800")
+        if dl is None or dl.address("CDTVFZ") != 0x013D34:
+            print("selftest: reference/cdt_layouts.json missing or DL CDTVFZ not at 0x013D34")
+            return 1
     except Exception as e:                   # noqa: BLE001 - report anything
         print(f"selftest: XDF data not available: {e}")
         return 1

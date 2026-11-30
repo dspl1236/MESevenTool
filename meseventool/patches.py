@@ -30,6 +30,7 @@ from typing import Optional, Sequence, List, Set, TYPE_CHECKING
 from .rom import ROMImage
 from .needle import Searcher
 from .ecu_id import is_part_number_tag
+from . import cdt as _cdt
 
 if TYPE_CHECKING:
     from .profiles import ROMProfile
@@ -795,6 +796,99 @@ MM = 0xFF   # must-match
 
 
 # ── Patch catalogue ────────────────────────────────────────────────────────────
+
+
+@dataclass
+class FaultPathPatchDef:
+    """
+    Inhibits one diagnostic fault path by writing 0xFFFF over its 16-bit
+    ``CDTxyz`` fault-path code (see meseventool/cdt.py).  Bosch DFPM §4.2.4:
+    a code >= FF00h is the "Sperrbedingung für Fehlerabspeicherung", so the
+    path is never stored, raises no DTC and cannot light the MIL.  The path's
+    own fallback behaviour (substitute values, limp modes) is unchanged.
+
+    The table address and the stock code come from the build's layout
+    (reference/cdt_layouts.json, keyed on the exact version string).  Without
+    an identified build, or on a build whose table has not been validated,
+    the patch is NOT_APPLICABLE.  A code of 0 — what some commercial tunes
+    write — is reported UNKNOWN: the FR forbids it (empty-slot marker) and it
+    is not what this entry writes.
+    """
+    name:         str
+    description:  str
+    cdt:          str                              # CDT* constant name
+    category:     PatchCategory | str = PatchCategory.DIAGNOSTICS
+    warning:      str      = ""
+    confidence:   str      = "PROVISIONAL"
+    notes:        str      = ""
+    applies_to:   Set[str] = field(default_factory=set)
+    # Shared shape with the other patch kinds so generic code can inspect it.
+    needle:       Sequence[int] = ()
+    mask:         Sequence[int] = ()
+    stock_bytes:  bytes = b"\x00\x00"              # placeholder: the real code is per build
+    patch_bytes:  bytes = _cdt.INHIBIT_VALUE.to_bytes(2, "little")
+
+    def layout(self, profile) -> Optional["_cdt.CDTLayout"]:
+        vs = getattr(profile, "version_string", "") or ""
+        return _cdt.layout_for(vs)
+
+    def check_applicable(self, profile) -> bool:
+        if profile is None or _profile_unknown(profile):
+            return False
+        if self.applies_to and not self.applies_to.issubset(set(profile.platforms)):
+            return False
+        lay = self.layout(profile)
+        return lay is not None and lay.address(self.cdt) is not None
+
+    def detect(self, rom: ROMImage, searcher=None, profile=None) -> PatchResult:
+        if profile is None or _profile_unknown(profile):
+            return PatchResult(self, PatchState.NOT_APPLICABLE, 0,
+                               "N/A: needs an identified build (version string)")
+        if self.applies_to and not self.applies_to.issubset(set(profile.platforms)):
+            return PatchResult(self, PatchState.NOT_APPLICABLE, 0, "N/A")
+        lay = self.layout(profile)
+        if lay is None:
+            return PatchResult(self, PatchState.NOT_APPLICABLE, 0,
+                               "N/A: fault-path table not validated for this build")
+        addr = lay.address(self.cdt)
+        if addr is None:
+            return PatchResult(self, PatchState.NOT_APPLICABLE, 0,
+                               f"N/A: {self.cdt} is not in this build's fault-path table")
+        if not lay.verify(rom):
+            return PatchResult(self, PatchState.MISSING, 0,
+                               "Fault-path table delimiters not at the expected offsets")
+        v = _cdt.read_code(rom, lay, self.cdt)
+        stock = lay.stock_code(self.cdt)
+        if v == stock:
+            return PatchResult(self, PatchState.STOCK, addr, f"Stock code {stock:#06x}")
+        if v is not None and v >= _cdt.INHIBIT_MIN:
+            return PatchResult(self, PatchState.PATCHED, addr,
+                               f"{v:#06x} >= FF00: fault storage inhibited")
+        if v == 0:
+            return PatchResult(self, PatchState.UNKNOWN, addr,
+                               "Zeroed by another tool (00 is the empty-slot marker, not the inhibit)")
+        return PatchResult(self, PatchState.UNKNOWN, addr,
+                           f"Unexpected code {v:#06x} (stock {stock:#06x})")
+
+    def apply(self, rom: ROMImage, result: PatchResult) -> bool:
+        if result.state is not PatchState.STOCK or result.addr == 0:
+            return False
+        rom.write(result.addr, self.patch_bytes)
+        return True
+
+    def revert(self, rom: ROMImage, result: PatchResult) -> bool:
+        if result.state is not PatchState.PATCHED or result.addr == 0:
+            return False
+        from .ecu_id import identify
+        lay = _cdt.layout_for(identify(rom).version_string or "")
+        if lay is None or lay.address(self.cdt) != result.addr:
+            return False
+        rom.write(result.addr, lay.stock_code(self.cdt).to_bytes(2, "little"))
+        return True
+
+    def __repr__(self) -> str:
+        return f"FaultPathPatchDef(name={self.name!r}, cdt={self.cdt!r})"
+
 
 ALL_PATCHES: list[PatchDef | OffsetPatchDef | MultiOffsetPatchDef] = [
 
@@ -2019,6 +2113,80 @@ IMMO_PATCHES: list[PatchDef] = [
 ]
 
 ALL_PATCHES.extend(IMMO_PATCHES)
+
+
+# ╔══════════════════════════════════════════════════════════════════════╗
+# ║  Fault-path inhibits (CDT* table) — docs/me7_cdt_fault_path_block.md  ║
+# ╚══════════════════════════════════════════════════════════════════════╝
+# Mechanism documented by Bosch (FR DFPM 3.40 §4.2.4); addresses and stock
+# codes per build from reference/cdt_layouts.json.  PROVISIONAL until a bench
+# ECU shows the DTC stays away with the sensor unplugged.
+
+_FP_WARNING = ("⚠ Suppresses the DTC and MIL for this path only. The ECU's own "
+               "fallback for the missing signal still applies.")
+
+def _fault_path(cdt: str, title: str, use: str, extra: str = "") -> FaultPathPatchDef:
+    de = _cdt.describe(cdt)
+    return FaultPathPatchDef(
+        name        = f"Fault Path Inhibit — {cdt}: {title} (ME7, per-build table)",
+        description = (f"Writes 0xFFFF over the fault-path code {cdt}"
+                       + (f" ({de})" if de else "")
+                       + ". Per Bosch DFPM a code at or above FF00h blocks storage of the "
+                         "path in the fault memory: no DTC, no MIL from it. "
+                       + use + (" " + extra if extra else "")),
+        cdt         = cdt,
+        warning     = _FP_WARNING,
+        confidence  = "PROVISIONAL",
+        notes       = ("Table located per exact software build (CONFIRMED layouts: every code "
+                       "matches an XDF-validated ROM; DERIVED: same table with re-numbered or "
+                       "fewer codes). Mechanism from the Funktionsrahmen, not yet bench-proven."),
+    )
+
+FAULT_PATH_PATCHES: list = [
+    # ── missing vehicle-side signals (swap / race car) ──
+    _fault_path("CDTVFZ",   "vehicle speed signal",            "For a car without a speed signal or cluster."),
+    _fault_path("CDTBREMS", "brake light switch",              "For a car without the brake switch wired to the ECU."),
+    _fault_path("CDTKUPPL", "clutch pedal switch",             "For a car without a clutch switch."),
+    _fault_path("CDTCINS",  "CAN timeout instrument cluster",  "For a car without the original cluster on CAN."),
+    _fault_path("CDTCAS",   "CAN timeout ABS/ASC",             "For a car without ABS on CAN."),
+    _fault_path("CDTCKLA",  "CAN timeout climate control",     "For a car without climate control on CAN."),
+    _fault_path("CDTCGE",   "CAN timeout gearbox (EGS)",       "For a manual or non-CAN gearbox where the ECU expects an automatic."),
+    _fault_path("CDTTMKI",  "coolant temperature from cluster", "For a car without the original cluster."),
+    _fault_path("CDTUBR",   "main-relay supply voltage",        "For changed main-relay wiring."),
+    _fault_path("CDTKPE",   "fuel pump relay output stage",     "For a fuel pump driven by other means."),
+    _fault_path("CDTEPCLE", "EPC lamp output stage",            "For a car without an EPC lamp."),
+    _fault_path("CDTMILE",  "MIL output stage",                 "For a car without a MIL."),
+    _fault_path("CDTMFA",   "MIL foreign-controlled",           "For a car without a MIL."),
+    # ── immobiliser (with IMMO-OFF) ──
+    _fault_path("CDTWFS",   "immobiliser",                      "Companion to IMMO-OFF: the immobiliser path raises no DTC.",
+                "ME7.5 counterpart of the ME7.1.1 P1681 entry."),
+    _fault_path("CDTWFSRC", "immobiliser response",             "Companion to IMMO-OFF."),
+    _fault_path("CDTSGEEW", "ECU EEPROM immobiliser area",      "Companion to IMMO-OFF."),
+    # ── emissions hardware removed ──
+    _fault_path("CDTKAT",   "catalyst conversion",              "With the catalyst removed."),
+    _fault_path("CDTLSH",   "rear lambda sensor",               "With the rear O2 sensor removed."),
+    _fault_path("CDTLSHV",  "rear lambda sensor interchange",   "With the rear O2 sensor removed (dual-bank builds)."),
+    _fault_path("CDTHSH",   "rear lambda sensor heater",        "With the rear O2 sensor removed."),
+    _fault_path("CDTHSHE",  "rear lambda heater output stage",  "With the rear O2 sensor removed."),
+    _fault_path("CDTSLS",   "secondary air system",             "With the secondary air pump removed."),
+    _fault_path("CDTSLPE",  "secondary air pump output stage",  "With the secondary air pump removed."),
+    _fault_path("CDTSLV",   "secondary air valve",              "With the secondary air pump removed."),
+    _fault_path("CDTSLVE",  "secondary air valve output stage", "With the secondary air pump removed."),
+    _fault_path("CDTTES",   "EVAP system",                      "With the EVAP purge system removed."),
+    _fault_path("CDTTESF",  "EVAP fine leak",                   "With the EVAP purge system removed."),
+    _fault_path("CDTTESG",  "EVAP gross leak",                  "With the EVAP purge system removed."),
+    _fault_path("CDTTEVE",  "EVAP purge valve output stage",    "With the EVAP purge valve removed."),
+    _fault_path("CDTLDP",   "EVAP leak diagnosis pump",         "With the leak diagnosis pump removed."),
+    _fault_path("CDTLDPE",  "leak diagnosis pump output stage", "With the leak diagnosis pump removed."),
+    _fault_path("CDTTANKL", "empty-tank OBD fault",             "For a fuel system without the original level signal."),
+    # ── VVT removed ──
+    _fault_path("CDTENWS",  "intake cam control",               "With the VVT solenoid removed (ME7.5 1.8T builds)."),
+    _fault_path("CDTENWSE", "intake cam solenoid output stage", "With the VVT solenoid removed (ME7.5 1.8T builds)."),
+    _fault_path("CDTNWS",   "cam control",                      "With the VVT solenoid removed (2.7T builds)."),
+    _fault_path("CDTNWSE",  "cam control valve output stage",   "With the VVT solenoid removed."),
+    _fault_path("CDTNWKW",  "cam-to-crank assignment",          "With the cam position sensor removed."),
+]
+ALL_PATCHES.extend(FAULT_PATH_PATCHES)
 
 
 
