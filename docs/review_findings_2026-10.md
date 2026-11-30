@@ -87,7 +87,7 @@ it by running code; "plausible" means it was read from the source only.
   *Fixed Oct 2026: all four are U8; `tests/test_maps.py` now checks every
   fallback map's width and shape against `xdf_tables.json`.*
 
-- [ ] **A8. "SAP MSLUB Airflow Table Zero (2.7T)" is undetectable and
+- [x] **A8. "SAP MSLUB Airflow Table Zero (2.7T)" is undetectable and
   irreversible once applied** (found 2026-11-25 while building the swap preset).
   Its `anchor_bytes` are the first 10 bytes of the stock table, so after the
   table is zeroed the anchor is gone and `detect()` reports MISSING, not
@@ -100,6 +100,11 @@ it by running code; "plausible" means it was read from the source only.
   a revert would write a table into a build that stores MSLUB elsewhere.
   Fix needs a per-build gate (the X22k* early builds) before the anchor can
   move. Until then the preset marks the member one-way (`tests/test_presets.py`).
+  *Fixed 2026-11-30.* Anchor moved to the preceding 16 bytes
+  (`anchor_offset=16`); the eight version strings of the zero-table builds are
+  in `exclude_builds`, so those stock files report NOT_APPLICABLE instead of
+  PATCHED. The entry now re-detects after apply and reverts; the preset
+  round trip restores the ROM byte for byte.
 
 ## B. Wrong patch on the wrong ECU
 
@@ -137,12 +142,23 @@ it by running code; "plausible" means it was read from the source only.
 - [x] **B6. ESKONF "newer" excludes the ROMs it claims** (`patches.py:951`).
   Requires `me7.1`, so NOT_APPLICABLE on ME7.1.1 4Z7 and V8. *Fixed Oct 2026:
   `me7.1x`.*
-- [ ] **B7. Readiness Flags patch is DL-specific but gated to all ME7.5 1.8T**
+- [x] **B7. Readiness Flags patch is DL-specific but gated to all ME7.5 1.8T**
   (`patches.py:891`, confirmed). The anchor matches every fw40 ROM; the notes
   admit the offsets differ per version.
-- [ ] **B8. 2.7T Knock Retard alt-needle is too generic** (`patches.py:741`,
+  *Fixed 2026-11-30.* Corpus survey over every fw40 1 MB ROM: the seven sites
+  read 03 only on DL build `40/1/ME7.5/3/4019.20//24b/Dst03o/280800`; a second
+  DL build (Dst02o/090600) reads 7F at all seven, 8N0/8L0/BJ/DR/FC read 03 at
+  six of seven, 4B0/8E0 hold unrelated bytes. `OffsetPatchDef` and
+  `MultiOffsetPatchDef` gained `builds` / `exclude_builds` (exact version
+  strings, checked against the new `ROMProfile.version_string`); the entry is
+  gated to the one confirmed build and is NOT_APPLICABLE everywhere else.
+- [x] **B8. 2.7T Knock Retard alt-needle is too generic** (`patches.py:741`,
   confirmed on a synthetic site). Three `MOV R4,mem` in a row reports PATCHED
   and `revert()` writes a store into foreign code.
+  *Fixed 2026-11-30.* The 12 bytes before and 14 after the site are identical
+  in all 76 corpus files that carry it (only RAM operands differ), so the
+  needle now spans 40 bytes with that context; the bare three-load form no
+  longer matches.
 - [x] **B9. CDEHFM reports PATCHED on stock DL/RN/LP** (`patches.py:1561`),
   which already hold 0x00. *Fixed Oct 2026: `factory_off` / `factory_off_ecus`
   on the entry; DL/RN/LP/HN report NOT_APPLICABLE ("already 00 from the
@@ -192,6 +208,13 @@ it by running code; "plausible" means it was read from the source only.
 - [x] ~~Unknown ROMs were offered every ME7.5-tagged patch~~ — fixed:
   `profile.unknown` makes everything NOT_APPLICABLE and the GUI loads no maps.
 - [x] ~~`get_profile()` ignored the part number for gating~~ — fixed.
+
+- [x] **C10. 06A906032RK (ME7.1.1 fw C1103J, Bosch 0261208567) profiled as
+  ME7.5 1.8T.** The 06A906032 prefix routed it to PROFILE_AWP, so every
+  ME7.5 1.8T patch and the fallback maps were offered on a 2.0 N/A ME7.1.1
+  build. *Fixed 2026-11-30:* `PROFILE_20_ME711_06A` (prefix 06A906032RK,
+  ME7.1.1, N/A, no maps) precedes PROFILE_AWP; the displacement comes from the
+  source archive's `2.0l` folder, the engine code is not in the ROM.
 
 ## D. Patch mechanics
 

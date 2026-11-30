@@ -90,6 +90,9 @@ class ROMProfile:
     unknown:       bool      = False           # True only for PROFILE_UNKNOWN:
                                                # the ROM was not identified, so
                                                # no patch applies to it
+    version_string: str      = ""              # the loaded ROM's build string,
+                                               # set by with_rom_identity(); lets a
+                                               # patch gate on one exact build
 
     def __post_init__(self):
         # Build the platforms tag set from structured fields
@@ -135,6 +138,9 @@ class ROMProfile:
         tag = layout_tag(codeword_layout(ecu_id.version_string, ecu_id.vmecuhn))
         if tag and tag not in prof.platforms:
             prof = replace(prof, platforms=prof.platforms | {tag})
+        vs = ecu_id.version_string or ""
+        if vs and prof.version_string != vs:
+            prof = replace(prof, version_string=vs)
         return prof
 
     @property
@@ -633,7 +639,33 @@ PROFILE_V8_S4_B6 = ROMProfile(
 )
 
 
+PROFILE_20_ME711_06A = ROMProfile(
+    name          = "ME7.1.1 — 2.0 N/A transverse (06A906032RK, fw C1103J)",
+    description   = "06A906032RK is ME7.1.1 software (version string "
+                    "'45/1/ME7.1.1/120/C1103J//24L/U1M05L60/060704', Bosch "
+                    "0261208567) on the 06A part-number range, for the 2.0 "
+                    "naturally aspirated transverse engine (the source archive "
+                    "files it under 2.0l). It is not a 1.8T and not ME7.5, so none "
+                    "of the 1.8T/ME7.5 patches or maps apply (review C10).",
+    part_prefixes = ["06A906032RK"],
+    rom_size      = 0x100000,
+    ecu_hw        = "ME7.1.1",
+    platforms     = {"transverse"},
+    variants      = ["2.0 N/A (06A906032RK)"],
+    dpp1_min      = 0x0205,
+    dpp1_max      = 0x0205,
+    induction     = "na",
+    o2_system     = "narrowband",
+    fuel_system   = "mpi",
+    notes         = "Engine code not read from the ROM (no descriptor string); "
+                    "displacement from the user's archive folder only. Codeword "
+                    "layout for build C1103J is unverified, so codeword patches "
+                    "stay NOT_APPLICABLE. No maps implemented.",
+)
+
+
 ALL_PROFILES: List[ROMProfile] = [
+    PROFILE_20_ME711_06A,  # 06A906032RK — ME7.1.1 2.0 N/A; must precede PROFILE_AWP
     PROFILE_AWP,
     PROFILE_AGU_ME71,
     PROFILE_06B,

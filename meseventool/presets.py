@@ -260,9 +260,7 @@ _SAP = PresetMember(
     ["SAP Diagnosis Disable (ME7.5 1.8T)",
      "SAP Diagnosis Disable CDSLS (4B0906018 A6/Passat 1.8T)",
      "SAP MSLUB Airflow Table Zero (2.7T)"],
-    required=True,
-    note="The 2.7T MSLUB entry cannot be re-detected or reverted once applied: "
-         "its anchor is the stock table itself (review A8).")
+    required=True)
 
 _EVAP = PresetMember(
     "EVAP purge diagnosis off",

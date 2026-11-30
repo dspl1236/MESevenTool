@@ -361,6 +361,11 @@ class OffsetPatchDef:
     confidence:    str      = "UNCONFIRMED"
     notes:         str      = ""
     applies_to:    Set[str] = field(default_factory=set)
+    # Exact version strings this entry was validated on (empty = any build
+    # that passes applies_to) and builds it must never touch.  Checked against
+    # ROMProfile.version_string, which detect_rom_profile() fills in.
+    builds:         Set[str] = field(default_factory=set)
+    exclude_builds: Set[str] = field(default_factory=set)
 
     def __post_init__(self):
         assert len(self.stock_bytes) == len(self.patch_bytes), \
@@ -371,9 +376,9 @@ class OffsetPatchDef:
     def check_applicable(self, profile) -> bool:
         if _profile_unknown(profile):
             return False
-        if not self.applies_to:
-            return True
-        return self.applies_to.issubset(set(profile.platforms))
+        if self.applies_to and not self.applies_to.issubset(set(profile.platforms)):
+            return False
+        return _build_allowed(self.builds, self.exclude_builds, profile)
 
     def _find_addr(self, rom: ROMImage) -> int:
         """Return file offset of patch site, or 0 if anchor not found."""
@@ -553,6 +558,19 @@ def _profile_unknown(profile) -> bool:
     return bool(getattr(profile, 'unknown', False))
 
 
+def _build_allowed(builds, exclude_builds, profile) -> bool:
+    """Build-level gate: ``builds`` is an allow-list of exact version strings
+    (empty = no restriction), ``exclude_builds`` a deny-list.  A profile that
+    carries no version string fails an allow-list (the build is unknown, so
+    the entry is not proven for it) and passes a deny-list."""
+    vs = getattr(profile, 'version_string', '') or ''
+    if builds and vs not in builds:
+        return False
+    if exclude_builds and vs in exclude_builds:
+        return False
+    return True
+
+
 def _fixed_addr_applicable(applies_to: Set[str], profile) -> bool:
     """Applicability for patches written at a hard-coded address.
 
@@ -692,13 +710,18 @@ class MultiOffsetPatchDef:
     confidence:    str      = "UNCONFIRMED"
     notes:         str      = ""
     applies_to:    Set[str] = field(default_factory=set)
+    # Exact version strings this entry was validated on (empty = any build
+    # that passes applies_to) and builds it must never touch.  Checked against
+    # ROMProfile.version_string, which detect_rom_profile() fills in.
+    builds:         Set[str] = field(default_factory=set)
+    exclude_builds: Set[str] = field(default_factory=set)
 
     def check_applicable(self, profile) -> bool:
         if _profile_unknown(profile):
             return False
-        if not self.applies_to:
-            return True
-        return self.applies_to.issubset(set(profile.platforms))
+        if self.applies_to and not self.applies_to.issubset(set(profile.platforms)):
+            return False
+        return _build_allowed(self.builds, self.exclude_builds, profile)
 
     def _find_anchor(self, rom: ROMImage) -> int:
         """Return file offset of anchor string start, or -1 if not found."""
@@ -845,16 +868,30 @@ ALL_PATCHES: list[PatchDef | OffsetPatchDef | MultiOffsetPatchDef] = [
                          "Covers all 30 tested ME7.1 8D/4B/4Z7-early variants. "
                          "ME7.1.1 (4Z7-late, 4D1 RS4/S8) uses different code."),
         category      = PatchCategory.IGNITION,
-        needle        = bytes([0xF2,0xF4, 0x00,0x00, 0xF6,0xF4, 0x00,0x00,
-                                0xF2,0xF4, 0x00,0x00, 0x68,0x44]),
-        mask          = bytes([0xFF,0xFF, 0x00,0x00, 0xFF,0xFF, 0x00,0x00,
-                                0xFF,0xFF, 0x00,0x00, 0xFF,0xFF]),
-        offset        = 4,
+        # The three MOV R4/mem instructions alone are generic C167 code; once
+        # the STORE is turned into a LOAD the site is three loads in a row,
+        # which occurs elsewhere and used to make detect() report PATCHED on
+        # foreign code and revert() write a store into it (review B8).  The
+        # needle therefore carries the 12 bytes before and the 14 after,
+        # which are byte-identical in all 76 corpus files that hold the site
+        # (only the RAM operands differ).
+        needle        = bytes([0xE7,0xF8,0xEF,0x00, 0x65,0xF8, 0x00,0x00, 0xD7,0x40,0x06,0x02,
+                                0xF2,0xF4, 0x00,0x00, 0xF6,0xF4, 0x00,0x00,
+                                0xF2,0xF4, 0x00,0x00, 0x68,0x44,
+                                0x2D,0x0B, 0xF2,0xF4, 0x00,0x00, 0x3D,0x05,
+                                0xE6,0xF5,0x10,0x00, 0x74,0xF5]),
+        mask          = bytes([0xFF,0xFF,0xFF,0xFF, 0xFF,0xFF, 0x00,0x00, 0xFF,0xFF,0xFF,0xFF,
+                                0xFF,0xFF, 0x00,0x00, 0xFF,0xFF, 0x00,0x00,
+                                0xFF,0xFF, 0x00,0x00, 0xFF,0xFF,
+                                0xFF,0xFF, 0xFF,0xFF, 0x00,0x00, 0xFF,0xFF,
+                                0xFF,0xFF,0xFF,0xFF, 0xFF,0xFF]),
+        offset        = 16,
         stock_bytes   = bytes([0xF6,0xF4]),
         patch_bytes   = bytes([0xF2,0xF4]),
         warning       = "⚠ DYNO/BENCH USE ONLY. Disables knock protection entirely.",
         confidence    = "CONFIRMED",
-        notes         = ("1 unique hit per file in 30/57 corpus files (all ME7.1). "
+        notes         = ("1 unique hit per file in 76/76 ME7.1 2.7T corpus files that "
+                         "carry the site (2026-11-30 survey with the context needle). "
                          "Coverage: 8D A/B/D/G/H/J/L/M/N, 4B A/F/G/K/L/R/S/T, 4Z7 B-K. "
                          "MISSING in 4D1 all (ME7.1.1), 4Z7-AA+ (ME7.1.1), 8D AA/T/F/K/Q. "
                          "F6 F4 = MOV [RAM], R4 (STORE retard); patch F2 F4 = LOAD (NOP for writes). "
@@ -1007,11 +1044,17 @@ ALL_PATCHES: list[PatchDef | OffsetPatchDef | MultiOffsetPatchDef] = [
             (0x078C, 0x03, 0x00),  # 0x010791
         ],
         confidence    = "CONFIRMED",
-        notes         = ("Confirmed on 06A906032DL 1.8L R4/5VT (AWW 150hp). "
+        notes         = ("Confirmed on 06A906032DL build "
+                         "40/1/ME7.5/3/4019.20//24b/Dst03o/280800 only. "
                          "Anchor = '40/1/ME7.5' in version string at 0x010005. "
                          "All 7 flag bytes: stock=0x03, patched=0x00. "
-                         "Offsets will differ for other software versions."),
+                         "Corpus survey (review B7, 2026-11-30): the seven sites "
+                         "hold 03 on no other build — another DL build (Dst02o/090600) "
+                         "has 7F at all seven, 8N0906018/8L0906018Q/06A906032BJ/DR/FC "
+                         "have 03 at six of seven, and 4B0/8E0 builds hold unrelated "
+                         "data — so the entry is gated to the one confirmed build."),
         applies_to    = {"me7.5", "1.8t"},
+        builds        = {"40/1/ME7.5/3/4019.20//24b/Dst03o/280800"},
     ),
 
     # ── Confirmed ESKONF patches — 2.7T/V8 corpus validated ─────────────────
@@ -1096,8 +1139,12 @@ ALL_PATCHES: list[PatchDef | OffsetPatchDef | MultiOffsetPatchDef] = [
     #   0x000B, 0x0026, 0x003D, 0x004C, 0x0054, 0x0057, 0x0057
     # Setting all to 0x0000 makes the ECU always see "flow is adequate".
     #
-    # Anchor: the first 10 bytes of the MSLUB word table are unique in the ROM.
-    # anchor_offset = 0 covers the start of the table; stock_bytes = all 14 bytes.
+    # Anchor: the 16 bytes immediately before the MSLUB table, identical and
+    # unique in all 70 corpus files that carry the table (review A8 — the
+    # earlier anchor was the stock table itself, so a zeroed table could not
+    # be re-detected or reverted).  Thirteen early-1999 builds hold all-zero
+    # bytes at this site in stock form; their version strings are denied so
+    # they are never reported PATCHED or written back to.
 
     OffsetPatchDef(
         name          = "SAP MSLUB Airflow Table Zero (2.7T)",
@@ -1109,20 +1156,31 @@ ALL_PATCHES: list[PatchDef | OffsetPatchDef | MultiOffsetPatchDef] = [
                          "which disable the relay and heater circuit diagnosis. "
                          "Does not affect NWS/EGR or any other system."),
         category      = PatchCategory.EMISSIONS,
-        anchor_bytes  = bytes([0x00, 0x0B, 0x00, 0x26, 0x00, 0x3D,
-                               0x00, 0x4C, 0x00, 0x54]),
-        anchor_offset = 0,
+        anchor_bytes  = bytes([0x0A, 0x07, 0x33, 0x23, 0x66, 0x46, 0x9A, 0x69,
+                               0xCD, 0x8C, 0x00, 0xB0, 0x85, 0xB3, 0x00, 0x00]),
+        anchor_offset = 16,
         stock_bytes   = bytes([0x00, 0x0B, 0x00, 0x26, 0x00, 0x3D,
                                0x00, 0x4C, 0x00, 0x54, 0x00, 0x57,
                                0x00, 0x57]),
         patch_bytes   = bytes(14),   # all zeros
         confidence    = "CONFIRMED",
-        notes         = ("Confirmed on 15/18 8D0907551 files. "
-                         "4 early files (A-0002, A-0003, D-0001, D-0002) use "
-                         "a different table encoding and are not covered. "
+        notes         = ("Stock table confirmed in 57 corpus files (8D/4B/4Z7 ME7.1, "
+                         "4Z7 ME7.1.1). 13 early-1999 builds (8D0907551A/D, 4B0907551F/G/K; "
+                         "version strings 42/1/ME7.1/5/60xx.01//X22k*) hold zeros at the "
+                         "site in stock form and are excluded by build. "
                          "Stock values: 0x0B, 0x26, 0x3D, 0x4C, 0x54, 0x57, 0x57 "
                          "(units unknown, likely 0.01 kg/h)."),
         applies_to    = {"me7.1", "2.7t"},
+        exclude_builds = {
+            "42/1/ME7.1/5/6001.01//X22k2/Dst96t/150499",
+            "42/1/ME7.1/5/6001.01//X22k6/Dstt2t/260599",
+            "42/1/ME7.1/5/6005.01//X22k6/Dstc2g/310599",
+            "42/1/ME7.1/5/6005.01//X22k8/Dste3g/220699",
+            "42/1/ME7.1/5/6005.01//X22ka/Dstc3g/300899",
+            "42/1/ME7.1/5/6005.01//X22ka/Dste5g/300899",
+            "42/1/ME7.1/5/6010.01//X22k6/Dsta1g/270599",
+            "42/1/ME7.1/5/6010.01//X22kb/Dstb1o/231199",
+        },
     ),
 
 
