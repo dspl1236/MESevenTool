@@ -35,7 +35,8 @@ The VAG tooling is split so that exactly one program touches the car:
 | Edit ME17 / MED17 / EDC17 (TriCore) ROM files | TriCoreTool (not public yet) | No — files only |
 | Identify, read and flash the ECU | [VAGFlasher](https://github.com/dspl1236/VAGFlasher) | **Yes** — J2534 cable (K-line for ME7, CAN for ME17) or FunkBridge (CAN). ME7 path landed 2026-11-30, bench run pending; ME17 security access still PROVISIONAL; MED9 not implemented |
 | Live data and part-number badge while editing (ME7, K-line) | [KWPBridge](https://github.com/dspl1236/KWPBridge) | Yes — read-only measuring blocks |
-| Wireless CAN/ISO-TP dongle firmware | [FunkBridge](https://github.com/dspl1236/esp32-isotp-ble-bridge-c7vag) | Hardware layer for VAGFlasher |
+| Wireless CAN/ISO-TP dongle firmware | [FunkBridge](https://github.com/dspl1236/esp32-isotp-ble-bridge-c7vag) | Hardware layer for VAGFlasher (CAN only) |
+| Teensy tri-CAN VCI with a K-line head: request-level UDS/ISO-TP and KWP2000 on-device, plus a lossless bus logger | [CerberusCAN](https://github.com/dspl1236/CerberusCAN) | Hardware layer; a VAGFlasher interface for it is not written yet, and its K-line head is bench-untested |
 
 So: open and edit here, **Save and Flash…** hands the finished 1 MB file to
 VAGFlasher, VAGFlasher identifies the ECU, checks the part number, and
