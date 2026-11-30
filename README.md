@@ -155,6 +155,24 @@ the dialog flags every unproven entry it is about to write. Scope and the
 follow-on work (fault-path `CDT*` codewords, save-and-flash) are in
 `docs/swap_preset_scope.md`.
 
+### Save and Flash
+
+The **Save and Flash…** button (File menu, Ctrl+Shift+F) saves the ROM and
+hands the file to an external flasher. It refuses outright, with no "save
+anyway", when any checksum layer is invalid or the file is not a full 1 MB
+ME7 image, and it saves first when there are unsaved edits. The flasher is a
+command template under **Tools → Flasher Settings** (default
+`vagflasher flash --ecu {ecu} --interface {interface} {file}`; `{ecu}` is
+`me7` or `me711` from the loaded ROM, `--host` / `--dll` / `--dry-run` are
+added from the settings). The run happens in a log dialog whose Start button
+is the confirmation; the exit code is reported and anything other than 0 is
+shown as "flash NOT confirmed".
+
+MESevenTool itself never talks to the ECU. VAGFlasher 0.1.0 does not have
+its ME7 platform yet (`--ecu me7` raises NotImplementedError, "milestone 2"),
+so today the run ends with that message; the template accepts any other
+KWP2000 flasher. Details and what the ME7 path needs: `docs/swap_preset_scope.md` §5.
+
 ---
 
 ## Checksum
@@ -273,6 +291,7 @@ Reconstructed from git in October 2026. `meseventool/version.py` reports
 
 | Version | Date | Changes |
 |---------|------|---------|
+| main (unreleased) | 2026-11-30 | Save and Flash: checksum-gated save plus hand-over to an external flasher command (VAGFlasher template, Flasher Settings dialog, log dialog with explicit Start); VAGFlasher's ME7 platform is not implemented upstream yet |
 | main (unreleased) | 2026-11-30 | Fault-path (`CDT*`) layout study: table structure, Bosch inhibit semantics (>= FF00h) from the FR, 42 builds resolved in `reference/cdt_layouts.json`; 37 Fault Path Inhibit entries (PROVISIONAL); third preset "Standalone swap (race)"; immobiliser fault paths added to the swap presets |
 | main (unreleased) | 2026-11-30 | Review B7/B8/A8/C10 closed: readiness-flags entry gated to its one confirmed DL build; 2.7T knock-retard code needle carries its context; 2.7T MSLUB entry re-anchored and revertable (early-1999 builds excluded by version string); 06A906032RK gets an ME7.1.1 2.0 N/A profile. Patches can now be gated on exact version strings (`builds` / `exclude_builds`) |
 | main (unreleased) | 2026-11-25 | Standalone-swap presets (keep-MAF and alpha-N): plan / apply / revert over the catalogue with a preview dialog, per-member confidence, incomplete-build reporting; swap scope doc; review A8 recorded (2.7T MSLUB entry undetectable after apply) |

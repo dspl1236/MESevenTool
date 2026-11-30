@@ -25,9 +25,9 @@ try:
         QGroupBox, QCheckBox, QDoubleSpinBox, QFrame,
         QTableWidget, QTableWidgetItem, QHeaderView, QStatusBar,
         QTextEdit, QGridLayout, QMessageBox, QAction,
-        QDialogButtonBox, QDialog,
+        QDialogButtonBox, QDialog, QPlainTextEdit, QLineEdit, QComboBox,
     )
-    from PyQt5.QtCore import Qt, pyqtSignal, QTimer
+    from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QProcess, QSettings
     from PyQt5.QtGui import QColor
     _HAS_QT = True
 except ImportError:
@@ -44,6 +44,7 @@ from meseventool.patches import (
 )
 from meseventool.profiles import detect_rom_profile
 from meseventool.presets import ALL_PRESETS, PlanAction
+from meseventool import flasher as _flasher
 from meseventool.known_roms import lookup_rom, is_known_stock
 from meseventool import __version__
 
@@ -955,6 +956,86 @@ class MapsWidget(QWidget):
 
 # ── Main window ───────────────────────────────────────────────────────────────
 
+class FlashDialog(QDialog):
+    """Runs the external flasher and shows its output.  Nothing starts until
+    the Start button is pressed: pressing it is the confirmation that the
+    file goes to the car."""
+
+    def __init__(self, parent, argv, rom_path: str, dry_run: bool):
+        super().__init__(parent)
+        self.argv = list(argv)
+        self.exit_code = None
+        self._proc = QProcess(self)
+        self._proc.setProcessChannelMode(QProcess.MergedChannels)
+        self._proc.readyReadStandardOutput.connect(self._on_output)
+        self._proc.finished.connect(self._on_finished)
+        self._proc.errorOccurred.connect(self._on_error)
+
+        self.setWindowTitle("Save and Flash" + ("  (dry run)" if dry_run else ""))
+        self.setMinimumSize(720, 460)
+        lay = QVBoxLayout(self)
+        head = QLabel(f"<b>File:</b> {rom_path}<br>"
+                      f"<b>Command:</b> <code>{' '.join(self.argv)}</code><br>"
+                      + ("Dry run: the flasher validates the file and does not connect to the ECU."
+                         if dry_run else
+                         f"<span style='color:{C_RED}'>Start writes this file to the ECU. "
+                         "Ignition on, battery charger connected, do not interrupt.</span>"))
+        head.setWordWrap(True)
+        head.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(head)
+        self._log = QPlainTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setStyleSheet(f"background:{C_BG2}; color:{C_FG}; font-family:Consolas,monospace;")
+        lay.addWidget(self._log, 1)
+        row = QHBoxLayout()
+        self._btn_start = QPushButton("Start flash" if not dry_run else "Start dry run")
+        self._btn_start.setStyleSheet(btn_style(C_RED if not dry_run else C_AMBER))
+        self._btn_start.clicked.connect(self.start)
+        self._btn_stop = QPushButton("Stop")
+        self._btn_stop.setEnabled(False)
+        self._btn_stop.clicked.connect(self._stop)
+        self._btn_close = QPushButton("Close")
+        self._btn_close.clicked.connect(self.accept)
+        row.addWidget(self._btn_start); row.addWidget(self._btn_stop); row.addStretch(); row.addWidget(self._btn_close)
+        lay.addLayout(row)
+
+    def log_text(self) -> str:
+        return self._log.toPlainText()
+
+    def _append(self, text: str):
+        self._log.appendPlainText(text.rstrip("\n"))
+
+    def start(self):
+        if self._proc.state() != QProcess.NotRunning:
+            return
+        self.exit_code = None
+        self._btn_start.setEnabled(False); self._btn_stop.setEnabled(True); self._btn_close.setEnabled(False)
+        self._append("$ " + " ".join(self.argv))
+        self._proc.start(self.argv[0], self.argv[1:])
+
+    def _stop(self):
+        if self._proc.state() != QProcess.NotRunning:
+            self._append("[stop requested — killing the flasher; the ECU may be left mid-write]")
+            self._proc.kill()
+
+    def _on_output(self):
+        data = bytes(self._proc.readAllStandardOutput())
+        if data:
+            self._append(data.decode("utf-8", "replace"))
+
+    def _on_error(self, err):
+        self._append(f"[process error: {err} — {self._proc.errorString()}]")
+        self._btn_start.setEnabled(True); self._btn_stop.setEnabled(False); self._btn_close.setEnabled(True)
+        if self.exit_code is None:
+            self.exit_code = -1
+
+    def _on_finished(self, code, status):
+        self.exit_code = code if status == QProcess.NormalExit else -1
+        self._append(f"[finished — exit code {self.exit_code}]"
+                     + ("" if self.exit_code == 0 else "   FLASH NOT CONFIRMED"))
+        self._btn_start.setEnabled(True); self._btn_stop.setEnabled(False); self._btn_close.setEnabled(True)
+
+
 class MESevenWindow(QMainWindow):
     """Main application window."""
 
@@ -1019,6 +1100,10 @@ class MESevenWindow(QMainWindow):
         a.setShortcut("Ctrl+F")
         a.triggered.connect(self._on_fix_checksums)
         fm.addAction(a)
+        a = QAction("Save and Flash…", self)
+        a.setShortcut("Ctrl+Shift+F")
+        a.triggered.connect(self._on_save_and_flash)
+        fm.addAction(a)
         fm.addSeparator()
         fm.addAction("Quit", self.close)
 
@@ -1034,6 +1119,9 @@ class MESevenWindow(QMainWindow):
         a = QAction("Live Data Connection…", self)
         a.setShortcut("Ctrl+K")
         a.triggered.connect(self._show_kwp_dialog)
+        tm.addAction(a)
+        a = QAction("Flasher Settings…", self)
+        a.triggered.connect(self._show_flash_settings_dialog)
         tm.addAction(a)
 
         self._kwp_menu_timer = QTimer(self)
@@ -1197,6 +1285,15 @@ class MESevenWindow(QMainWindow):
             "Must be done after any ROM modification before flashing.")
         tb_lay.addWidget(self.btn_fix_checksums)
 
+        self.btn_flash = QPushButton("Save and Flash…")
+        self.btn_flash.setStyleSheet(btn_style(C_RED))
+        self.btn_flash.setEnabled(False)
+        self.btn_flash.setToolTip(
+            "Save the ROM (checksums must be valid) and hand the file to the external flasher\n"
+            "configured under Tools → Flasher Settings (VAGFlasher by default).")
+        self.btn_flash.clicked.connect(self._on_save_and_flash)
+        tb_lay.addWidget(self.btn_flash)
+
         tb_lay.addStretch()
 
         self._lbl_rom_path = QLabel("No ROM loaded")
@@ -1347,6 +1444,7 @@ class MESevenWindow(QMainWindow):
         self.btn_save.setEnabled(True)
         self.btn_save_as.setEnabled(True)
         self.btn_fix_checksums.setEnabled(True)
+        self.btn_flash.setEnabled(True)
 
         name = Path(path).name
         self._lbl_rom_path.setText(name)
@@ -1405,6 +1503,98 @@ class MESevenWindow(QMainWindow):
                 self._set_status(f"Saved  {path}")
             except Exception as e:
                 QMessageBox.critical(self, "Save Error", str(e))
+
+    # ── Save and Flash ───────────────────────────────────────────────────────
+
+    def _flash_settings(self) -> "_flasher.FlashSettings":
+        qs = QSettings("MESevenTool", "MESevenTool")
+        qs.beginGroup("flasher")
+        m = {k: qs.value(k) for k in qs.childKeys()}
+        qs.endGroup()
+        return _flasher.FlashSettings.from_mapping(m)
+
+    def _save_flash_settings(self, settings: "_flasher.FlashSettings"):
+        qs = QSettings("MESevenTool", "MESevenTool")
+        qs.beginGroup("flasher")
+        for k, v in settings.to_mapping().items():
+            qs.setValue(k, v)
+        qs.endGroup()
+        qs.sync()
+
+    def _show_flash_settings_dialog(self):
+        st = self._flash_settings()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Flasher Settings")
+        dlg.setMinimumWidth(640)
+        lay = QGridLayout(dlg)
+        intro = QLabel("Command line used by Save and Flash. Placeholders: {file} {ecu} {interface} "
+                       "{host} {dll}. VAGFlasher's ME7 platform is still 'milestone 2' upstream; "
+                       "until it lands the run ends with its NotImplementedError.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro, 0, 0, 1, 2)
+        cmd = QLineEdit(st.command); lay.addWidget(QLabel("Command"), 1, 0); lay.addWidget(cmd, 1, 1)
+        iface = QComboBox(); iface.addItems(list(_flasher.INTERFACES))
+        if st.interface in _flasher.INTERFACES:
+            iface.setCurrentText(st.interface)
+        lay.addWidget(QLabel("Interface"), 2, 0); lay.addWidget(iface, 2, 1)
+        host = QLineEdit(st.host); host.setPlaceholderText("FunkBridge host, e.g. funkbridge.local")
+        lay.addWidget(QLabel("Host"), 3, 0); lay.addWidget(host, 3, 1)
+        dll = QLineEdit(st.dll); dll.setPlaceholderText("J2534 DLL path (blank = auto-detect)")
+        lay.addWidget(QLabel("J2534 DLL"), 4, 0); lay.addWidget(dll, 4, 1)
+        extra = QLineEdit(" ".join(st.extra_args)); extra.setPlaceholderText("extra arguments")
+        lay.addWidget(QLabel("Extra args"), 5, 0); lay.addWidget(extra, 5, 1)
+        dry = QCheckBox("Dry run (--dry-run: validate only, never connect to the ECU)")
+        dry.setChecked(st.dry_run); lay.addWidget(dry, 6, 0, 1, 2)
+        found = _flasher.executable(_flasher.build_command(st, "x.bin", "me7"))
+        status = QLabel(f"Flasher executable: {found or 'NOT FOUND on PATH'}")
+        status.setStyleSheet(f"color:{C_GREEN if found else C_RED};")
+        lay.addWidget(status, 7, 0, 1, 2)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept); buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons, 8, 0, 1, 2)
+        if dlg.exec_() == QDialog.Accepted:
+            new = _flasher.FlashSettings(command=cmd.text().strip() or _flasher.DEFAULT_COMMAND,
+                                         interface=iface.currentText(), host=host.text().strip(),
+                                         dll=dll.text().strip(), dry_run=dry.isChecked(),
+                                         extra_args=_flasher._split(extra.text()) if extra.text().strip() else [])
+            self._save_flash_settings(new)
+            self._set_status("Flasher settings saved")
+
+    def _on_save_and_flash(self):
+        """Save (checksums must be valid, no 'anyway'), then hand the file to
+        the external flasher.  The dialog's Start button is the confirmation."""
+        if not self._rom:
+            return
+        cs = ChecksumManager(self._rom).verify()
+        if not cs.all_ok:
+            QMessageBox.warning(self, "Checksums not OK",
+                                "Checksums are not all valid:\n\n" + cs.summary() +
+                                "\n\nSave and Flash refuses a file an ECU would reject. "
+                                "Use Fix Checksums first.")
+            return
+        if self._dirty or not self._rom.path:
+            if not self._rom.path:
+                self._on_save_as()
+            else:
+                self._on_save()
+            if self._dirty or not self._rom.path:
+                return                                   # save cancelled or failed
+        settings = self._flash_settings()
+        problems = _flasher.preflight(settings, self._rom, self._rom.path, cs.all_ok, self._dirty)
+        if problems:
+            QMessageBox.warning(self, "Cannot flash", "\n".join("• " + p for p in problems))
+            return
+        ecu = _flasher.ecu_token(self._profile.ecu_hw if self._profile else "")
+        argv = _flasher.build_command(settings, self._rom.path, ecu)
+        dlg = FlashDialog(self, argv, self._rom.path, settings.dry_run)
+        dlg.exec_()
+        if dlg.exit_code is None:
+            self._set_status("Flash not started")
+        elif dlg.exit_code == 0:
+            self._set_status(f"Flasher finished OK  ·  {Path(self._rom.path).name}"
+                             + ("  (dry run)" if settings.dry_run else ""))
+        else:
+            self._set_status(f"Flasher exited with code {dlg.exit_code}  ·  flash NOT confirmed")
 
     # ── Checksum fix ─────────────────────────────────────────────────────────
 
