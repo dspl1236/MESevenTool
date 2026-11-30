@@ -58,7 +58,7 @@ for f in ALL:
     zeros = [REFS[k][0][j] for j, v in enumerate(cand) if v == 0 and 0 < j < len(cand) - 1]
     rows[key].append((pn, os.path.basename(f)[:28], f"start={s:#07x}", f"{k}:{eq:.2f}{'' if endok else ' END?'}", f"ff={ff}" if ff else "", f"zero={zeros}" if zeros else ""))
     out.setdefault(key, {"part_numbers": set(), "start": s, "ref": k, "eq": round(eq, 3), "end_ok": endok,
-                         "words": cand, "ff": ff, "zeros": zeros})
+                         "words": cand, "ff": ff, "zeros": zeros, "file": f})
     out[key]["part_numbers"].add(pn)
     if out[key]["start"] != s: out[key]["start_conflict"] = True
 for k in out: out[k]["part_numbers"] = sorted(out[k]["part_numbers"])

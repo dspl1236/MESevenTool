@@ -81,6 +81,28 @@ ROM and the CB list applied to a DL ROM disagree with the G list on exactly
 the same 16 names, which is what family-specific renumbering looks like and
 what a misaligned list would not.
 
+Two rules were added on 2026-11-30, after the rar half of the ECU-flash
+collection (36 more images) joined the corpus:
+
+- **One inserted entry.** A build whose code sequence is a reference list
+  with exactly one word inserted (every other code equal and in order,
+  `CDTZZZ` one slot later) gets that list plus the entry: DERIVED. The entry
+  is named when exactly one known name sorts into the gap *and* carries that
+  code in another list: 8D0907551Q is `f` plus `CDTTOL` (code 0x007D, the
+  same code `CDTTOL` has in the G list, between `CDTTMKI` and `CDTTUM`).
+  When no known name fits, the slot is kept as `<previous name>+?` so the
+  offsets of every named entry stay right: 06A906032SG/SJ and 8N0906018BR
+  are `hs` plus an entry after `CDTDK2P` (code 0x016E), 8N0906018CG is `cb`
+  plus the same entry, 4Z7907551AA/S are `r` plus an entry after `CDTEV6`
+  (code 0x0327). The placeholder is not a patch target and is left out of
+  `all_names()`.
+- **Factory empty slots.** A stock zero inside the table is accepted only
+  where the list's XDF-validated reference has it too, and is recorded per
+  build as `empty_slots`. The `r` list has `CDTECTS` = 0 at the factory
+  (allroad 4Z7907551R, N, Q and the AA/S variants), so those builds are now
+  in, and a fault-path entry for an empty slot reports NOT_APPLICABLE
+  ("nothing to inhibit") instead of being offered.
+
 | name list | source XDF | entries incl. dummies | typical start |
 |---|---|---|---|
 | `hs` | 06A906032HS | 145 | 0x13C3C (also 0x13BE8, 0x13BF2) |
@@ -89,9 +111,13 @@ what a misaligned list would not.
 | `f`  | 8D0907551F  | 167 | 0x13A2C |
 | `r`  | 4Z7907551R  | 177 | 0x1CE0A (ME7.1.1) |
 | `m`  | derived (G − 3) | 177 | 0x137D4 |
+| `f+tol` | derived (F + `CDTTOL`) | 168 | 0x13A24 |
+| `hs+?dk2p` | derived (HS + one unnamed entry after `CDTDK2P`) | 146 | 0x13C00 |
+| `cb+?dk2p` | derived (CB + the same entry) | 156 | 0x13C3E |
+| `r+?ev6` | derived (R + one unnamed entry after `CDTEV6`) | 178 | 0x1CE1E |
 
-Builds resolved (exact version string → start, list, confidence), 43 in all,
-27 CONFIRMED; the full list with stock codes is `reference/cdt_layouts.json`:
+Builds resolved (exact version string → start, list, confidence), 57 in all,
+33 CONFIRMED; the full list with stock codes is `reference/cdt_layouts.json`:
 
 | build | part numbers | start | list | confidence |
 |---|---|---|---|---|
@@ -126,17 +152,32 @@ Builds resolved (exact version string → start, list, confidence), 43 in all,
 | `40/1/ME7.1/5/6025.02//22m/…` (6 builds) | 4Z7907551, D, E, H, K | 0x1382C | g | DERIVED |
 | `40/1/ME7.1/5/6024.02//23g/DstW1o/160300` | 8D0907551F | 0x13A2C | f | CONFIRMED |
 | `40/1/ME7.1/5/6005.01//22m/DstC1o/110700`, `…DstC2o/011200`, `…DstD1o/110700` | 8D0907551M, L | 0x137D4 | m | DERIVED |
+| `40/1/ME7.5/3/4019.20//24B/Dst06o/020501` | 06A906032HS (0006) | 0x13C3C | hs | CONFIRMED (2026-11-30) |
+| `40/1/ME7.5/3/4013.00//24B/Dst01o/171201` | 06A906032LT | 0x13C3C | hs | CONFIRMED (2026-11-30) |
+| `40/1/ME7.5/5/4013.00//24b/Dst01o/210700` | 06A906032FC | 0x13C2A | cb | DERIVED (2026-11-30) |
+| `42/1/ME7.1.1/5/6030.03//25A/DstU2o/200602`, `43/1/ME7.1.1/5/6011.02//A25an/Dst5A/150502` | 4Z7907551R | 0x1CE0A | r | CONFIRMED (`CDTECTS` empty) |
+| `42/1/ME7.1.1/5/6030.03//25A/DstP2o/200602`, `…DstJ4o/090702` | 4Z7907551N, Q | 0x1CE0A | r | CONFIRMED (`CDTECTS` empty) |
+| `42/1/ME7.1.1/5/6030.03//25A/Dst02o/230903`, `…Dst48o/030603` | 4Z7907551AA, S | 0x1CE1E | r+?ev6 | DERIVED (`CDTECTS` empty) |
+| `40/1/ME7.1/5/6024.02//23g/DstW1o/051000` | 8D0907551Q | 0x13A24 | f+tol | DERIVED |
+| `40/1/ME7.5/5/4013.00//24C/Dst01o/101003` | 06A906032SG | 0x13C00 | hs+?dk2p | DERIVED |
+| `41/1/ME7.5/51/4019.02//24C/Dst01o/141003` | 06A906032SJ | 0x13C00 | hs+?dk2p | DERIVED |
+| `40/1/ME7.5/5/4019.00//24C/Dst02o/021003` | 8N0906018BR | 0x13C00 | hs+?dk2p | DERIVED |
+| `40/1/ME7.5/5/4018.10//24B/Dst05o/071003` | 8N0906018CG | 0x13C3E | cb+?dk2p | DERIVED |
 
-Not resolved (table found but the name set is unknown or the table holds a
-stock zero that the locator trips on): 4Z7907551 ME7.1.1 (`r` list verified
-on R/N/Q at 0x1CE0A, but `CDTECTS` is 0 in stock, so these are left out
-until the zero is understood), 4Z7907551AA/S/T (one extra entry),
-8D0907551AA/T/H/J/K/Q, 4B0907551AH/AL/M, 4Z7907551B/C/L/M, the whole
-4B0906018 / 8E0909518 family (no XDF; 88–146 entries), 06A906032 X505R
-(SK/SL/SM/RP/QN), DS/MS/QJ/RN-160603/LP/LQ/PL, 06A906032RK, the VR6 and V8
-ME7.1.1 builds, and every 1999 `X22k*` build (no table pattern). Each needs
-an XDF or a bench-confirmed alignment; the LCS alignment in the survey
-scripts gives candidates but is not evidence.
+Not resolved (table found but the name set is unknown): 4Z7907551T (six
+entries differ, not one), 8D0907551AA/T/H/J/K, 4B0907551AH/AL/M/N,
+4Z7907551B/C/L/M, the whole 4B0906018 / 8E0909518 family (no XDF; 88–146
+entries; the rar pass added stock DA/DP/G/BA/AQ images to work from),
+06A906032 X505R (SK/SL/SM/RP/QN), DS/MS/QJ/GT/RN-160603/LP/LQ/PL, the DL
+090600 build (table at 0x13CDC, codes differ from the cb reference at 32
+positions), 06A906032RK, 022906032CP/CS/B and the other VR6 builds,
+0261201235 / 0261207378 (ME7.5.10 1.4 and the 2.3 VR5), and every 1999
+`X22k*` build. Several of the new ME7.1.1 images (8H0910560A/J V8,
+4D0907558 ME7.1 V8, 022906032GE/BE, 06A906032QK/CC, 8N0906018CA X505I) give
+no hit for the locator at all: their table is not preceded by the 0x03xx
+run, so even its position is unknown. Each needs an XDF or a bench-confirmed
+alignment; the LCS alignment in the survey scripts gives candidates but is
+not evidence.
 
 ## 4. What the corpus says about tuners
 
