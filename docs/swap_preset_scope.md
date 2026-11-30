@@ -159,6 +159,21 @@ Three levels, in increasing effort:
 Recommendation: ship level 1 with the swap preset (it is mostly plumbing
 between two tools you already have), and treat level 2 as a research
 branch whose first milestone is "KFZW served from RAM on a bench ECU".
+
+*Status 2026-11-30 — level 1 plumbing shipped* (`meseventool/flasher.py`,
+Save and Flash button, Tools → Flasher Settings). It saves, refuses a file
+whose checksums are not all valid or that is not a 1 MB image, and runs
+the configured command (default `vagflasher flash --ecu {ecu} --interface
+{interface} {file}`) in a log dialog whose Start button is the confirmation.
+**Blocker upstream:** VAGFlasher 0.1.0 has no ME7 platform —
+`vagflasher flash --ecu me7` raises `NotImplementedError("ME7.x platform
+planned for milestone 2")`, its UDS module is CAN/ISO-TP for ME17, and its
+ME7 SA2 is a placeholder. The ME7 path needs KWP2000 over K-line (ISO 14230,
+J2534 ISO9141/KWP channel; FunkBridge is CAN-only): StartDiagnosticSession
+0x85, SecurityAccess seed/key, RequestDownload 0x34, TransferData 0x36 in
+sector-sized chunks, RequestTransferExit 0x37, and the ME7-specific erase.
+That is VAGFlasher work, not MESevenTool work; until it lands the dialog ends
+with the NotImplementedError and nothing reaches the car.
 `CW_NOROMCHKRESET` in the HS XDF is worth reading first: if the stock
 firmware really has a switch to tolerate a failed ROM check, iteration
 without a checksum fix becomes possible on the bench.

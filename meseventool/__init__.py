@@ -29,6 +29,7 @@ from .profiles  import (ROMProfile, PROFILE_AWP, PROFILE_UNKNOWN,
 from .known_roms import (KnownROM, KNOWN_ROMS, lookup_rom, is_known_stock)
 from .ecu_id    import (ECUIdentity, identify, identify_from_filename,
                         _clean_string)
+from .flasher   import FlashSettings, build_command, ecu_token, preflight
 from .presets   import (Preset, PresetMember, PresetPlan, PresetReport, PlanAction,
                         ALL_PRESETS, SWAP_KEEP_MAF, SWAP_ALPHA_N, SWAP_RACE)
 
@@ -66,6 +67,8 @@ __all__ = [
     # Presets
     "Preset", "PresetMember", "PresetPlan", "PresetReport", "PlanAction",
     "ALL_PRESETS", "SWAP_KEEP_MAF", "SWAP_ALPHA_N", "SWAP_RACE",
+    # Flasher hand-over
+    "FlashSettings", "build_command", "ecu_token", "preflight",
     # XDF
     "XDFLoader", "XDFTable", "XDFAxis",
     # KWP
