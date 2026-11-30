@@ -30,7 +30,7 @@ from .known_roms import (KnownROM, KNOWN_ROMS, lookup_rom, is_known_stock)
 from .ecu_id    import (ECUIdentity, identify, identify_from_filename,
                         _clean_string)
 from .presets   import (Preset, PresetMember, PresetPlan, PresetReport, PlanAction,
-                        ALL_PRESETS, SWAP_KEEP_MAF, SWAP_ALPHA_N)
+                        ALL_PRESETS, SWAP_KEEP_MAF, SWAP_ALPHA_N, SWAP_RACE)
 
 __all__ = [
     "__version__",
@@ -65,7 +65,7 @@ __all__ = [
     "ECUIdentity", "identify", "identify_from_filename", "_clean_string",
     # Presets
     "Preset", "PresetMember", "PresetPlan", "PresetReport", "PlanAction",
-    "ALL_PRESETS", "SWAP_KEEP_MAF", "SWAP_ALPHA_N",
+    "ALL_PRESETS", "SWAP_KEEP_MAF", "SWAP_ALPHA_N", "SWAP_RACE",
     # XDF
     "XDFLoader", "XDFTable", "XDFAxis",
     # KWP

@@ -334,9 +334,12 @@ class TestPatches:
         rom = make_rom(size=0x100000, fill=0xFF)   # fixed addresses need a 1 MB image
         s = Searcher(rom)
         results = detect_all(rom, s)
-        from meseventool.patches import FixedAddressPatchDef
+        from meseventool.patches import FixedAddressPatchDef, FaultPathPatchDef
         from meseventool.ecu_id import is_part_number_tag
         for r in results:
+            if isinstance(r.patch, FaultPathPatchDef):
+                assert r.state == PatchState.NOT_APPLICABLE   # table resolved per build
+                continue
             # Part-number-gated fixed-address patches need a profile
             if (isinstance(r.patch, FixedAddressPatchDef)
                     and (any(is_part_number_tag(t) for t in r.patch.applies_to)
