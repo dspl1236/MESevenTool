@@ -223,7 +223,26 @@ _IMMO = PresetMember(
 _IMMO_CEL = PresetMember(
     "Immobiliser databus CEL off",
     ["P1681 Immobiliser Databus CEL Disable (ME7.1.1)"],
-    note="ME7.1.1 only; on ME7.5 the equivalent is a fault-path codeword not yet in the catalogue.")
+    note="ME7.1.1 only; ME7.5 builds use the CDTWFS fault-path inhibit below.")
+
+
+def _fp(cdt: str) -> str:
+    """Catalogue name of the fault-path inhibit for a CDT constant."""
+    from .patches import FAULT_PATH_PATCHES
+    return next(p.name for p in FAULT_PATH_PATCHES if p.cdt == cdt)
+
+
+def _fp_member(job: str, cdt: str, note: str = "") -> PresetMember:
+    return PresetMember(job, [_fp(cdt)], required=False,
+                        note=note or "Fault-path inhibit (PROVISIONAL): applies only on builds "
+                                     "whose CDT table is validated.")
+
+
+_IMMO_FAULT_PATHS = [
+    _fp_member("Immobiliser fault path inhibited", "CDTWFS"),
+    _fp_member("Immobiliser response fault path inhibited", "CDTWFSRC"),
+    _fp_member("Immobiliser EEPROM fault path inhibited", "CDTSGEEW"),
+]
 
 _CAT = PresetMember(
     "Catalyst monitor off",
@@ -308,7 +327,7 @@ SWAP_KEEP_MAF = Preset(
     description="Engine swap / race car on stock firmware with the MAF retained: "
                 "immobiliser off, catalyst / rear-O2 / SAP / EVAP / VVT monitoring "
                 "off, gearbox torque-mode table neutralised.",
-    members=[_IMMO, _IMMO_CEL, _CAT, _REAR_O2_HEATER, _REAR_O2_INTERCHANGE,
+    members=[_IMMO, _IMMO_CEL, *_IMMO_FAULT_PATHS, _CAT, _REAR_O2_HEATER, _REAR_O2_INTERCHANGE,
              _REAR_O2_VOLTAGE, _REAR_O2_ESKONF, _REAR_O2_THRESHOLD, _SAP, _EVAP,
              _VVT, _GEAR_TORQUE],
     caveats=_SWAP_CAVEATS,
@@ -323,7 +342,49 @@ SWAP_ALPHA_N = Preset(
                              "delete alone does not retune fuelling.",),
 )
 
-ALL_PRESETS: List[Preset] = [SWAP_KEEP_MAF, SWAP_ALPHA_N]
+_RACE_FAULT_PATHS = [
+    _fp_member("Vehicle speed fault path inhibited", "CDTVFZ"),
+    _fp_member("Brake switch fault path inhibited", "CDTBREMS"),
+    _fp_member("Clutch switch fault path inhibited", "CDTKUPPL"),
+    _fp_member("Cluster CAN timeout inhibited", "CDTCINS"),
+    _fp_member("ABS CAN timeout inhibited", "CDTCAS"),
+    _fp_member("Climate CAN timeout inhibited", "CDTCKLA"),
+    _fp_member("Gearbox CAN timeout inhibited", "CDTCGE"),
+    _fp_member("Cluster coolant-temperature fault path inhibited", "CDTTMKI"),
+    _fp_member("EPC lamp fault path inhibited", "CDTEPCLE"),
+    _fp_member("MIL output fault path inhibited", "CDTMILE"),
+    _fp_member("Catalyst fault path inhibited", "CDTKAT"),
+    _fp_member("Rear O2 fault path inhibited", "CDTLSH"),
+    _fp_member("Rear O2 heater fault path inhibited", "CDTHSH"),
+    _fp_member("Rear O2 heater output-stage fault path inhibited", "CDTHSHE"),
+    _fp_member("Secondary air system fault path inhibited", "CDTSLS"),
+    _fp_member("Secondary air pump output-stage fault path inhibited", "CDTSLPE"),
+    _fp_member("Secondary air valve fault path inhibited", "CDTSLV"),
+    _fp_member("Secondary air valve output-stage fault path inhibited", "CDTSLVE"),
+    _fp_member("EVAP system fault path inhibited", "CDTTES"),
+    _fp_member("EVAP fine-leak fault path inhibited", "CDTTESF"),
+    _fp_member("EVAP gross-leak fault path inhibited", "CDTTESG"),
+    _fp_member("EVAP purge valve output-stage fault path inhibited", "CDTTEVE"),
+    _fp_member("Leak diagnosis pump fault path inhibited", "CDTLDP"),
+    _fp_member("Leak diagnosis pump output-stage fault path inhibited", "CDTLDPE"),
+    _fp_member("Empty-tank OBD fault path inhibited", "CDTTANKL"),
+]
+
+SWAP_RACE = Preset(
+    name="Standalone swap (race: no cluster / ABS / switches)",
+    description=SWAP_KEEP_MAF.description + " Adds the fault-path inhibits for a car "
+                "without the original cluster, ABS, climate control, brake and clutch "
+                "switches, EPC/MIL lamps, and for the removed emissions hardware.",
+    members=list(SWAP_KEEP_MAF.members) + _RACE_FAULT_PATHS,
+    caveats=_SWAP_CAVEATS + (
+        "Fault-path inhibits are PROVISIONAL: the mechanism is documented by Bosch "
+        "(code >= FF00h blocks storage) but has not been bench-proven here. They "
+        "apply only on builds whose CDT table is validated (docs/me7_cdt_fault_path_block.md).",
+        "Inhibiting a path hides its DTC; the ECU's fallback for the missing signal "
+        "(substitute values, limp modes) still applies.",),
+)
+
+ALL_PRESETS: List[Preset] = [SWAP_KEEP_MAF, SWAP_ALPHA_N, SWAP_RACE]
 
 for _p in ALL_PRESETS:
     _p.validate()

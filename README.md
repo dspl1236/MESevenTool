@@ -133,6 +133,20 @@ skipped because the site is modified) before anything is written.
 |--------|---------|
 | Standalone swap (keep MAF) | IMMO-OFF (PROVISIONAL, required), P1681 CEL (ME7.1.1), CDKAT, CDLSH / CDLSHV / CDLSV, ESKONF heater (2.7T), rear O2 threshold, SAP, EVAP, CDNWS, 5th-gear torque mode |
 | Standalone swap (alpha-N, no MAF) | the above plus MAF Delete / Alpha-N (five fw variants) and CDEHFM |
+| Standalone swap (race: no cluster / ABS / switches) | keep-MAF plus the fault-path inhibits (below) for vehicle speed, brake and clutch switches, cluster / ABS / climate / gearbox CAN timeouts, EPC and MIL lamps and the removed emissions hardware |
+
+### Fault-path inhibits (CDT* table)
+
+Every ME7 diagnostic path has a 16-bit fault-path code `CDTxyz` in one
+sorted table. Bosch's DFPM description says a code at or above `FF00h` blocks
+storage of that path in the fault memory, so it raises no DTC and cannot
+light the MIL; `00` is forbidden. The catalogue's **Fault Path Inhibit**
+entries write `0xFFFF` over the code and revert to the build's stock code.
+The table moves and changes membership per software build, so entries resolve
+through `reference/cdt_layouts.json` (exact version string → table start,
+name list, stock codes; 43 builds, 27 confirmed against XDFs) and report not
+applicable on any other build. All entries are PROVISIONAL until bench-proven.
+Study and evidence: `docs/me7_cdt_fault_path_block.md`.
 
 A build the catalogue has not verified (no codeword layout) makes the preset
 **incomplete**: the codeword members report not applicable and the status bar
@@ -259,6 +273,7 @@ Reconstructed from git in October 2026. `meseventool/version.py` reports
 
 | Version | Date | Changes |
 |---------|------|---------|
+| main (unreleased) | 2026-11-30 | Fault-path (`CDT*`) layout study: table structure, Bosch inhibit semantics (>= FF00h) from the FR, 42 builds resolved in `reference/cdt_layouts.json`; 37 Fault Path Inhibit entries (PROVISIONAL); third preset "Standalone swap (race)"; immobiliser fault paths added to the swap presets |
 | main (unreleased) | 2026-11-30 | Review B7/B8/A8/C10 closed: readiness-flags entry gated to its one confirmed DL build; 2.7T knock-retard code needle carries its context; 2.7T MSLUB entry re-anchored and revertable (early-1999 builds excluded by version string); 06A906032RK gets an ME7.1.1 2.0 N/A profile. Patches can now be gated on exact version strings (`builds` / `exclude_builds`) |
 | main (unreleased) | 2026-11-25 | Standalone-swap presets (keep-MAF and alpha-N): plan / apply / revert over the catalogue with a preview dialog, per-member confidence, incomplete-build reporting; swap scope doc; review A8 recorded (2.7T MSLUB entry undetectable after apply) |
 | v0.2.0 | 2026-10-15 | October review closed (`docs/review_findings_2026-10.md`): checksum module rebuilt from me7romtool + ME7Sum (all three layers needle-located, `fix(adam.bin)` reproduces me7sum byte for byte); emissions codeword block resolved per software build (06A, ME7.1, ME7.1.1 layouts — fixed "universal" addresses were wrong on 06A and ME7.1.1); patches gated to the ECU they were validated on; multi-site limiter patches write every site; identification by version string and Bosch number, no DPP guessing; map cell precision follows the raw step; 512 KB builds get no 1 MB fallback maps; GUI never loses or mis-saves edits; KWPBridge live data read from the real ME7 groups off the UI thread; EXE ships the XDF data and self-tests in CI; real-ROM tests run against a local corpus (782 passed) |

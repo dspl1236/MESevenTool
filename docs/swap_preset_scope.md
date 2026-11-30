@@ -85,9 +85,12 @@ and checked against stock bytes before any entry is written; the names
 alone do not say. Two facts from the XDF already change the design:
 
 - The `CDT*` entries are **16-bit** ("Fehlerpfadcode"), not single-byte
-  switches like the 0x018194 block. They hold the fault-path code the path
-  reports, so "silencing" one is probably writing 0, and that needs a
-  stock-byte survey plus a bench confirmation per entry.
+  switches like the 0x018194 block. They hold the fault number the path
+  reports to the dealer tester. *Resolved 2026-11-30* (`docs/me7_cdt_fault_path_block.md`):
+  the Funktionsrahmen (DFPM 3.40 §4.2.4) says 00 is forbidden (empty-slot
+  marker) and a code **>= FF00h blocks storage of the path**; the catalogue
+  writes 0xFFFF. The table is sorted by name per build and is resolved from
+  `reference/cdt_layouts.json` (43 builds, 27 CONFIRMED against XDFs).
 - `CW_NOROMCHKRESET` is an 8-bit codeword at HS 0x011C67 with no
   description in the XDF; its meaning has to come from the stock bytes
   and a bench test, not assumed from the name.
