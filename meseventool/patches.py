@@ -838,7 +838,7 @@ class FaultPathPatchDef:
         if self.applies_to and not self.applies_to.issubset(set(profile.platforms)):
             return False
         lay = self.layout(profile)
-        return lay is not None and lay.address(self.cdt) is not None
+        return lay is not None and lay.address(self.cdt) is not None and lay.stock_code(self.cdt) != 0
 
     def detect(self, rom: ROMImage, searcher=None, profile=None) -> PatchResult:
         if profile is None or _profile_unknown(profile):
@@ -854,6 +854,9 @@ class FaultPathPatchDef:
         if addr is None:
             return PatchResult(self, PatchState.NOT_APPLICABLE, 0,
                                f"N/A: {self.cdt} is not in this build's fault-path table")
+        if lay.stock_code(self.cdt) == 0:
+            return PatchResult(self, PatchState.NOT_APPLICABLE, 0,
+                               f"N/A: {self.cdt} is an empty slot (stock code 0) on this build")
         if not lay.verify(rom):
             return PatchResult(self, PatchState.MISSING, 0,
                                "Fault-path table delimiters not at the expected offsets")

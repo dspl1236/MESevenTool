@@ -144,8 +144,9 @@ light the MIL; `00` is forbidden. The catalogue's **Fault Path Inhibit**
 entries write `0xFFFF` over the code and revert to the build's stock code.
 The table moves and changes membership per software build, so entries resolve
 through `reference/cdt_layouts.json` (exact version string → table start,
-name list, stock codes; 43 builds, 27 confirmed against XDFs) and report not
-applicable on any other build. All entries are PROVISIONAL until bench-proven.
+name list, stock codes; 57 builds, 33 confirmed against XDFs) and report not
+applicable on any other build, and on a path the factory left empty (stock
+code 0). All entries are PROVISIONAL until bench-proven.
 Study and evidence: `docs/me7_cdt_fault_path_block.md`.
 
 A build the catalogue has not verified (no codeword layout) makes the preset
@@ -291,6 +292,7 @@ Reconstructed from git in October 2026. `meseventool/version.py` reports
 
 | Version | Date | Changes |
 |---------|------|---------|
+| main (unreleased) | 2026-11-30 | Fault-path table extended to 57 builds (33 confirmed) from the enlarged corpus: single-insertion lists (`f+tol`, `hs+?dk2p`, `cb+?dk2p`, `r+?ev6`), factory empty slots (`empty_slots`, the allroad `r` builds' `CDTECTS`) reported not applicable |
 | main (unreleased) | 2026-11-30 | Save and Flash: checksum-gated save plus hand-over to an external flasher command (VAGFlasher template, Flasher Settings dialog, log dialog with explicit Start); VAGFlasher's ME7 platform is not implemented upstream yet |
 | main (unreleased) | 2026-11-30 | Fault-path (`CDT*`) layout study: table structure, Bosch inhibit semantics (>= FF00h) from the FR, 42 builds resolved in `reference/cdt_layouts.json`; 37 Fault Path Inhibit entries (PROVISIONAL); third preset "Standalone swap (race)"; immobiliser fault paths added to the swap presets |
 | main (unreleased) | 2026-11-30 | Review B7/B8/A8/C10 closed: readiness-flags entry gated to its one confirmed DL build; 2.7T knock-retard code needle carries its context; 2.7T MSLUB entry re-anchored and revertable (early-1999 builds excluded by version string); 06A906032RK gets an ME7.1.1 2.0 N/A profile. Patches can now be gated on exact version strings (`builds` / `exclude_builds`) |

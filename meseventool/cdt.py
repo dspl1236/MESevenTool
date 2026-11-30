@@ -111,9 +111,12 @@ def known_builds() -> Dict[str, dict]:
 
 
 def all_names() -> List[str]:
+    """Every named CDT constant across the lists.  Placeholder slots
+    (``<name>+?``: an entry Bosch added whose name is in no XDF we have)
+    are left out; they exist only to keep the other offsets right."""
     names = set()
     for lst in _data()["lists"].values():
-        names.update(lst)
+        names.update(n for n in lst if "?" not in n)
     return sorted(names)
 
 

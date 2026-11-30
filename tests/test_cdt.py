@@ -49,7 +49,9 @@ class TestLayoutFile:
             names = cdt._data()["lists"][b["list"]]
             assert len(b["codes"]) == len(names), vs
             assert b["codes"][0] == 0 and b["codes"][-1] == 0, vs
-            assert all(0 < c < 0xFF00 for c in b["codes"][1:-1]), vs   # no zero, no inhibit in stock
+            empty = set(b.get("empty_slots", []))                      # factory-unused paths, code 0
+            assert all(0 < c < 0xFF00 for n, c in zip(names[1:-1], b["codes"][1:-1]) if n not in empty), vs
+            assert {n for n, c in zip(names, b["codes"]) if c == 0 and n != "CDTAAA" and n != "CDTZZZ"} == empty, vs
             assert b["confidence"] in ("CONFIRMED", "DERIVED"), vs
             assert b["start"] % 2 == 0 and 0x10000 <= b["start"] < 0x20000, vs
 
@@ -208,3 +210,56 @@ class TestRacePreset:
         plan = SWAP_RACE.plan(rom, s, prof)
         fp = [m for m in plan.members if "fault path" in m.member.job.lower() or "timeout" in m.member.job.lower()]
         assert fp and all(m.action == PlanAction.NOT_APPLICABLE for m in fp)
+
+
+# ── 2026-11-30 extension: single-insertion lists and factory empty slots ─────
+
+Q_VS  = "40/1/ME7.1/5/6024.02//23g/DstW1o/051000"      # 8D0907551Q: f + CDTTOL
+SG_VS = "40/1/ME7.5/5/4013.00//24C/Dst01o/101003"      # 06A906032SG: hs + one unnamed entry
+R_VS  = "42/1/ME7.1.1/5/6030.03//25A/DstU2o/200602"    # 4Z7907551R: r, CDTECTS is 0 at the factory
+
+
+class TestExtendedBuilds:
+    def test_counts(self):
+        b = cdt.known_builds()
+        assert len(b) >= 57
+        assert sum(1 for x in b.values() if x["confidence"] == "CONFIRMED") >= 33
+
+    def test_single_insertion_lists(self):
+        L = cdt._data()["lists"]
+        assert L["f+tol"] == L["f"][:149] + ["CDTTOL"] + L["f"][149:]
+        assert L["hs+?dk2p"] == L["hs"][:28] + ["CDTDK2P+?"] + L["hs"][28:]
+        assert L["cb+?dk2p"] == L["cb"][:28] + ["CDTDK2P+?"] + L["cb"][28:]
+        assert L["r+?ev6"] == L["r"][:56] + ["CDTEV6+?"] + L["r"][56:]
+        assert "CDTDK2P+?" not in cdt.all_names() and "CDTTOL" in cdt.all_names()
+
+    def test_q_build_has_tol(self):
+        lay = cdt.layout_for(Q_VS)
+        assert lay.list_id == "f+tol" and lay.confidence == "DERIVED"
+        assert lay.address("CDTTOL") == 0x13A24 + 2 * 149 and lay.stock_code("CDTTOL") == 0x007D
+        rom, s, prof, _ = _load("Audi_Audi RS4 2.7T 380HP 8D0907551Q 0261207141 360388.ori")
+        assert lay.verify(rom)
+        assert cdt.read_code(rom, lay, "CDTTOL") == 0x007D
+        assert cdt.read_code(rom, lay, "CDTTUM") == lay.stock_code("CDTTUM")
+        assert _fp("CDTKAT").detect(rom, s, prof).state == PatchState.STOCK
+
+    def test_sg_build_placeholder_keeps_offsets(self):
+        lay = cdt.layout_for(SG_VS)
+        assert lay.names[28] == "CDTDK2P+?" and lay.address("CDTDPL") == 0x13C00 + 2 * 29
+        rom, s, prof, _ = _load("Skoda_Skoda octavia RS 1.8T AUQ 06A906032SG 0261208532 369039.ori")
+        assert lay.verify(rom)
+        assert cdt.read_code(rom, lay, "CDTDK2P+?") == 0x016E
+        assert cdt.read_code(rom, lay, "CDTDPL") == lay.stock_code("CDTDPL")
+        assert _fp("CDTKAT").detect(rom, s, prof).state == PatchState.STOCK
+
+    def test_r_build_empty_slot_is_not_applicable(self):
+        lay = cdt.layout_for(R_VS)
+        assert lay.confidence == "CONFIRMED" and lay.list_id == "r"
+        assert lay.stock_code("CDTECTS") == 0
+        assert cdt.known_builds()[R_VS]["empty_slots"] == ["CDTECTS"]
+        rom, s, prof, _ = _load("Audi_Audi A6 allroad 2.7T BEL 250HP 4Z7907551R.ori")
+        p = FaultPathPatchDef(name="ECTS (test)", description="", cdt="CDTECTS")
+        assert not p.check_applicable(prof)
+        r = p.detect(rom, s, prof)
+        assert r.state == PatchState.NOT_APPLICABLE and "empty slot" in r.detail
+        assert _fp("CDTKAT").detect(rom, s, prof).state == PatchState.STOCK
