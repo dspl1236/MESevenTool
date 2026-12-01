@@ -33,10 +33,10 @@ The VAG tooling is split so that exactly one program touches the car:
 | Edit, patch and checksum ME7.x ROM files | **MESevenTool** (this repo) | No — files only |
 | Edit MED9.x ROM files | [MED9Tool](https://github.com/dspl1236/MED9Tool) | No — files only |
 | Edit ME17 / MED17 / EDC17 (TriCore) ROM files | TriCoreTool (not public yet) | No — files only |
-| Identify, read and flash the ECU | [VAGFlasher](https://github.com/dspl1236/VAGFlasher) | **Yes** — J2534 cable (K-line for ME7, CAN for ME17) or FunkBridge (CAN). ME7 path landed 2026-11-30, bench run pending; ME17 security access still PROVISIONAL; MED9 not implemented |
+| Identify, read and flash the ECU | [VAGFlasher](https://github.com/dspl1236/VAGFlasher) | **Yes** — J2534 cable (K-line for ME7, CAN for ME17), FunkBridge (CAN) or CerberusCAN (all three). ME7 path landed 2026-11-30, bench run pending; ME17 security access still PROVISIONAL; MED9.1 read-only over TP 2.0 (PROVISIONAL, no flash write) since 2026-12-01 |
 | Live data and part-number badge while editing (ME7, K-line) | [KWPBridge](https://github.com/dspl1236/KWPBridge) | Yes — read-only measuring blocks |
 | Wireless CAN/ISO-TP dongle firmware | [FunkBridge](https://github.com/dspl1236/esp32-isotp-ble-bridge-c7vag) | Hardware layer for VAGFlasher (CAN only) |
-| Teensy tri-CAN VCI with a K-line head: request-level UDS/ISO-TP and KWP2000 on-device, plus a lossless bus logger | [CerberusCAN](https://github.com/dspl1236/CerberusCAN) | Hardware layer; a VAGFlasher interface for it is not written yet, and its K-line head is bench-untested |
+| Teensy tri-CAN VCI with a K-line head: request-level UDS/ISO-TP and KWP2000 on-device, plus a lossless bus logger | [CerberusCAN](https://github.com/dspl1236/CerberusCAN) | Hardware layer; VAGFlasher drives it with `--interface cerberus` (UDS and TP 2.0 heads verified on a car, K-line head bench-untested) since 2026-12-01 |
 
 So: open and edit here, **Save and Flash…** hands the finished 1 MB file to
 VAGFlasher, VAGFlasher identifies the ECU, checks the part number, and
