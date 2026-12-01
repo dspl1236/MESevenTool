@@ -165,15 +165,16 @@ Save and Flash button, Tools → Flasher Settings). It saves, refuses a file
 whose checksums are not all valid or that is not a 1 MB image, and runs
 the configured command (default `vagflasher flash --ecu {ecu} --interface
 {interface} {file}`) in a log dialog whose Start button is the confirmation.
-**Blocker upstream:** VAGFlasher 0.1.0 has no ME7 platform —
-`vagflasher flash --ecu me7` raises `NotImplementedError("ME7.x platform
-planned for milestone 2")`, its UDS module is CAN/ISO-TP for ME17, and its
-ME7 SA2 is a placeholder. The ME7 path needs KWP2000 over K-line (ISO 14230,
-J2534 ISO9141/KWP channel; FunkBridge is CAN-only): StartDiagnosticSession
-0x85, SecurityAccess seed/key, RequestDownload 0x34, TransferData 0x36 in
-sector-sized chunks, RequestTransferExit 0x37, and the ME7-specific erase.
-That is VAGFlasher work, not MESevenTool work; until it lands the dialog ends
-with the NotImplementedError and nothing reaches the car.
+**Upstream status (2026-11-30):** VAGFlasher's ME7 platform is merged
+(KWP2000 over a J2534 ISO14230 K-line channel; FunkBridge stays CAN-only and
+is refused for ME7): identification, part-number gate, StartDiagnosticSession
+0x85, SecurityAccess seed/key, per-sector erase 0x31 C4, RequestDownload 0x34,
+TransferData 0x36, RequestTransferExit 0x37, range checksum 0x31 C5, ECUReset.
+It is licence-clean (MIT; the key table is read from our own firmware dumps).
+The key schedule's table index and round count are PROVISIONAL until a bench
+ECU accepts a key; a refused key stops the tool before any erase. So the
+dialog now reaches a real flasher, and the next step is the bench sequence
+in VAGFlasher's README: identify, dry run, read back, flash the read-back.
 `CW_NOROMCHKRESET` in the HS XDF is worth reading first: if the stock
 firmware really has a switch to tolerate a failed ROM check, iteration
 without a checksum fix becomes possible on the bench.

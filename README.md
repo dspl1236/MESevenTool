@@ -20,7 +20,29 @@ ROM editor and patch tool for Bosch ME7.x ECUs (Bosch Motronic ME7.1, ME7.1.1, M
 > please [open an issue](https://github.com/dspl1236/MESevenTool/issues).
 
 **ROM:** 256KB (ME7.1 early), 512KB (ECUFlash extract), or 1MB (ME7.5 full flash).  
-**Memory map:** File offset 0x00000 = C167 address 0x80000. No mirroring.
+**Memory map:** File offset 0x00000 = C167 address 0x800000. No mirroring.
+
+---
+
+## Where does this live?
+
+The VAG tooling is split so that exactly one program touches the car:
+
+| Job | Tool | Talks to the ECU? |
+|-----|------|-------------------|
+| Edit, patch and checksum ME7.x ROM files | **MESevenTool** (this repo) | No — files only |
+| Edit MED9.x ROM files | [MED9Tool](https://github.com/dspl1236/MED9Tool) | No — files only |
+| Edit ME17 / MED17 / EDC17 (TriCore) ROM files | TriCoreTool (not public yet) | No — files only |
+| Identify, read and flash the ECU | [VAGFlasher](https://github.com/dspl1236/VAGFlasher) | **Yes** — J2534 cable (K-line for ME7, CAN for ME17) or FunkBridge (CAN). ME7 path landed 2026-11-30, bench run pending; ME17 security access still PROVISIONAL; MED9 not implemented |
+| Live data and part-number badge while editing (ME7, K-line) | [KWPBridge](https://github.com/dspl1236/KWPBridge) | Yes — read-only measuring blocks |
+| Wireless CAN/ISO-TP dongle firmware | [FunkBridge](https://github.com/dspl1236/esp32-isotp-ble-bridge-c7vag) | Hardware layer for VAGFlasher (CAN only) |
+| Teensy tri-CAN VCI with a K-line head: request-level UDS/ISO-TP and KWP2000 on-device, plus a lossless bus logger | [CerberusCAN](https://github.com/dspl1236/CerberusCAN) | Hardware layer; a VAGFlasher interface for it is not written yet, and its K-line head is bench-untested |
+
+So: open and edit here, **Save and Flash…** hands the finished 1 MB file to
+VAGFlasher, VAGFlasher identifies the ECU, checks the part number, and
+programs it. If something goes wrong on the car side (cable, DLL, seed/key,
+erase), it is a VAGFlasher issue; if a map, patch or checksum is wrong, it is
+an issue here. Nothing in this repository opens a serial port or a J2534 DLL.
 
 ---
 
@@ -169,10 +191,15 @@ added from the settings). The run happens in a log dialog whose Start button
 is the confirmation; the exit code is reported and anything other than 0 is
 shown as "flash NOT confirmed".
 
-MESevenTool itself never talks to the ECU. VAGFlasher 0.1.0 does not have
-its ME7 platform yet (`--ecu me7` raises NotImplementedError, "milestone 2"),
-so today the run ends with that message; the template accepts any other
-KWP2000 flasher. Details and what the ME7 path needs: `docs/swap_preset_scope.md` §5.
+MESevenTool itself never talks to the ECU. VAGFlasher's ME7 platform (KWP2000
+over a J2534 K-line cable) landed on 2026-11-30: it identifies the ECU, refuses
+a file whose part number does not match, and programs sector by sector. Its
+security-access key schedule is still PROVISIONAL until a bench ECU has
+accepted it, so install VAGFlasher from a clone with a 32-bit Python (the
+PassThru DLLs are 32-bit, see its README) and run
+`vagflasher identify --ecu me7 --interface j2534`, then a `--dry-run` and a
+`read`, on a bench ECU before trusting Save and Flash on a car. The template
+accepts any other KWP2000 flasher. Details: `docs/swap_preset_scope.md` §5.
 
 ---
 
@@ -293,7 +320,7 @@ Reconstructed from git in October 2026. `meseventool/version.py` reports
 | Version | Date | Changes |
 |---------|------|---------|
 | main (unreleased) | 2026-11-30 | Fault-path table extended to 57 builds (33 confirmed) from the enlarged corpus: single-insertion lists (`f+tol`, `hs+?dk2p`, `cb+?dk2p`, `r+?ev6`), factory empty slots (`empty_slots`, the allroad `r` builds' `CDTECTS`) reported not applicable |
-| main (unreleased) | 2026-11-30 | Save and Flash: checksum-gated save plus hand-over to an external flasher command (VAGFlasher template, Flasher Settings dialog, log dialog with explicit Start); VAGFlasher's ME7 platform is not implemented upstream yet |
+| main (unreleased) | 2026-11-30 | Save and Flash: checksum-gated save plus hand-over to an external flasher command (VAGFlasher template, Flasher Settings dialog, log dialog with explicit Start). VAGFlasher's ME7 platform landed the same day (clean-room, MIT); first bench run pending. README gains "Where does this live?" |
 | main (unreleased) | 2026-11-30 | Fault-path (`CDT*`) layout study: table structure, Bosch inhibit semantics (>= FF00h) from the FR, 42 builds resolved in `reference/cdt_layouts.json`; 37 Fault Path Inhibit entries (PROVISIONAL); third preset "Standalone swap (race)"; immobiliser fault paths added to the swap presets |
 | main (unreleased) | 2026-11-30 | Review B7/B8/A8/C10 closed: readiness-flags entry gated to its one confirmed DL build; 2.7T knock-retard code needle carries its context; 2.7T MSLUB entry re-anchored and revertable (early-1999 builds excluded by version string); 06A906032RK gets an ME7.1.1 2.0 N/A profile. Patches can now be gated on exact version strings (`builds` / `exclude_builds`) |
 | main (unreleased) | 2026-11-25 | Standalone-swap presets (keep-MAF and alpha-N): plan / apply / revert over the catalogue with a preview dialog, per-member confidence, incomplete-build reporting; swap scope doc; review A8 recorded (2.7T MSLUB entry undetectable after apply) |

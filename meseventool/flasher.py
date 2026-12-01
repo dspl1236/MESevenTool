@@ -19,10 +19,11 @@ not on PATH.  Nothing here asks "flash anyway": the GUI's Save and Flash
 button is the one place in the tool that writes to a car, and it only
 accepts a file every layer of the tool agrees on.
 
-Status (2026-11-30): VAGFlasher's ME7 platform is not implemented yet
-(``vagflasher flash --ecu me7`` raises NotImplementedError, "milestone 2");
-until it lands the plumbing ends with that message in the flash log.  The
-command template is editable so any other KWP2000 flasher can be used.
+Status (2026-11-30): VAGFlasher's ME7 platform (KWP2000 over a J2534 K-line
+cable) is merged upstream; its security-access key schedule is PROVISIONAL
+until a bench ECU has accepted it, so the first real run belongs on a bench
+(identify, dry run, read back) and not on a car.  The command template is
+editable so any other KWP2000 flasher can be used.
 """
 
 from __future__ import annotations
