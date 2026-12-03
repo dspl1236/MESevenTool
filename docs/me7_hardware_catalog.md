@@ -231,8 +231,8 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
 - Entry: P0L.4 low at the end of reset (the boot pad), then host sends `0x00`; the chip
   autobauds and answers its ID byte. 4B0906018CM: `C5` at 9600 baud through the KKL.
   P0L.4 is data-bus line D4 (Port 0 doubles as the bus); the configuration levels on
-  Port 0 are set at reset by pull-downs against the C167's internal pull-ups (C167CR UM
-  ch. 19), so grounding the boot pad is what a fitted D4 pull-down would do.
+  Port 0 are set at reset by external pull-downs against the C167's internal pull-ups (C167CR UM,
+  PORT0 section and 19.4 "System Startup Configuration"), so grounding the boot pad is what a fitted D4 pull-down would do.
 - The BSL loads 32 bytes to 00'FA40h–FA5Fh and jumps there (C167CR UM ch. 14); data
   reads in the internal ROM area return the mask ROM.
 - Reading the external flash needs the bus registers above set first (external bus is
