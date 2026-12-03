@@ -60,6 +60,21 @@ What the table shows:
 - Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 has not been
   examined; some ME7.1.1 units may use an ST10F27x (**unverified**).
 
+## ME7.1.1 07K906032Q (2.5 BGQ): file only, CPU unverified
+
+One OEM image (HW 0261201127, SW 1037383585, 1 MB). It looks like a different
+architecture from the ME7.5 images above, consistent with an ST10 with internal flash
+(**unverified** until a board photo or a KTAG read):
+
+- Startup is ASCII `\S26AC00` (`5c 5c 53 32 36 41 43 30`), no ERCSU banner, and no
+  Bosch bus-configuration block (no `BUSCON0`/`SYSCON` writes in the first 128 KB).
+- Code fills only 0x00000–0x3FFFF (and a little at 0xE0000); the rest is `FF`.
+- Far calls (`CALLS seg,caddr`, `DA ss MM MM`) target segments 2, 4, 8–0x0B (~437) as
+  well as 0x80–0x83. In the ME7.5 images, calls outside the external flash go almost only
+  to segment 0 pages 0–7, i.e. the 32 KB mask ROM (the ME7.5 firmware calls into the
+  mask ROM heavily); segments 1–0x3F get none. Code in segments 2–0x0B needs memory that
+  a mask-ROM C167 board does not have there.
+
 ## Bus configuration (Bosch startup code)
 
 From the mask ROM at offset 0x6474 (mask ROM B; the same bytes sit at 0x6474 of the
