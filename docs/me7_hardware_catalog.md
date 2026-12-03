@@ -57,6 +57,8 @@ What the table shows:
   external flash.
 - Clock: **unverified** (an older note in `reference/st10f27x` said 16 MHz without a
   source).
+- Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 has not been
+  examined; some ME7.1.1 units may use an ST10F27x (**unverified**).
 
 ## Bus configuration (Bosch startup code)
 

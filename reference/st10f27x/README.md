@@ -17,7 +17,10 @@ Covers: ST10F276 / ST10F275 / ST10F273 / ST10F272 / ST10F271
 
 The ST10F27x is STMicroelectronics' licensed C167 implementation. The instruction set
 and memory model are identical to the Infineon C167CR — differences are peripheral and
-timing only. ME7.x ECUs examined so far (ME7.1 2.7T, ME7.5 1.8T) use Infineon C167 parts.
+timing only. The ME7.5 1.8T boards examined here use Infineon C167 parts. **ME7.1.1 has
+not been examined**: later ME7.1.1 units (40 MHz class) may use an ST10F27x or a 40 MHz
+Infineon C167 variant. A CPU photo or a KTAG read that shows an internal flash area
+(instead of a 32 KB `.MPC` mask ROM) would settle it per ECU.
 
 ---
 
@@ -124,7 +127,7 @@ reverts to normal GPIO.
 | Internal Flash    | None               | 256–512 KB         |
 | External bus      | Yes                | Yes                |
 | CAN               | On-chip            | Via L4969 SPI      |
-| Used in           | ME7.1 2.7T/V8/W8, ME7.5 1.8T (Bosch-coded mask-ROM parts) | not seen in ME7.x so far |
+| Used in           | ME7.5 1.8T (measured: Bosch-coded mask-ROM parts); ME7.1 2.7T per HaniCore (C167CR) | possibly ME7.1.1 (unverified) |
 
 **Bottom line:** The firmware binary format, memory map, and patch approach are
 identical. Needle sequences and EXTP/MOV patterns from one family apply to the other.
