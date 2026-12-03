@@ -55,8 +55,11 @@ What the table shows:
   it cannot be reflashed. It can be switched off in software (SYSCON.ROMEN): the Bosch
   startup sets `SYSCON = E604h` then `E204h`, i.e. ROMEN cleared once running from
   external flash.
-- Clock: **unverified** (an older note in `reference/st10f27x` said 16 MHz without a
-  source).
+- Clock: **f_CPU = 24 MHz, measured** on the 4B0906018CM in boot mode. Async baud is
+  f_CPU / (32 × (S0BG+1)) (C167CR UM ch. 11), and S0BG = 18, 12 and 5 talked at
+  ~39.5 k, 57600 and 125000 as 24 MHz predicts. (Reading S0BG returns the running baud
+  timer, not the reload value, so the BSL's own setting cannot be read back.) An older
+  note in `reference/st10f27x` said 16 MHz without a source.
 - Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 differs: the
   07K906032S board carries an ST10F275-CEA plus a Bosch-coded Infineon second processor
   (see below).
@@ -88,9 +91,22 @@ architecture from the ME7.5 images above, consistent with an ST10 with internal 
 - Code fills only 0x00000–0x3FFFF (and a little at 0xE0000); the rest is `FF`.
 - Far calls (`CALLS seg,caddr`, `DA ss MM MM`) target segments 2, 4, 8–0x0B (~437) as
   well as 0x80–0x83. In the ME7.5 images, calls outside the external flash go almost only
-  to segment 0 pages 0–7, i.e. the 32 KB mask ROM (the ME7.5 firmware calls into the
-  mask ROM heavily); segments 1–0x3F get none. Code in segments 2–0x0B needs memory that
-  a mask-ROM C167 board does not have there.
+  to segment 0 below 0x8000 (the first 32 KB of flash, mirrored there; see "Mask ROM vs
+  flash" below); segments 1–0x3F get none. Code in segments 2–0x0B needs memory that an
+  ME7.5 C167 board does not have there.
+
+## Mask ROM vs flash (4B0906018CM)
+
+- The 32 KB mask ROM is **an earlier build of the same Bosch boot code** that occupies
+  the first 32 KB of the flash: 28,937 of 32,768 bytes are identical (80 short
+  differing runs, e.g. patched addresses and an extra 1,158-byte block at 0x21EE).
+- At runtime the segment-0 code is the **flash copy**, not the mask ROM: the startup
+  clears SYSCON.ROMEN (`E604h` → `E204h`), and nyetwurk/ghidra-me7-analyzer (MIT) maps
+  segment 0 as a mirror of flash 0–0x7FFF on ME7.5. Of the 165 distinct segment-0
+  `CALLS` targets in the 4B0906018CM image, 151 follow a `RET`/`RETS` in flash
+  0–0x7FFF (148 in the mask ROM, as the code is nearly the same).
+- The same tool reports the opposite for a Porsche ME7.2 (512 KB): there segment 0 is the
+  mask ROM, not a flash mirror. Check per family.
 
 ## Bus configuration (Bosch startup code)
 
@@ -144,7 +160,9 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
 - The ECU's `31 C5` checksum matches the CRC VAGFlasher computes, so unchanged sectors
   can be skipped; the boot sector (0x800000) is writable through the loader.
 - Each `10 85` raises the 0x9C attempt counter and sets consistency byte `0x80`, which
-  a complete flash did not clear. After any 0x85 session the ECU is silent until a key
+  a complete flash did not clear at once; after
+  later power cycles the 4B0906018CM reported consistency `0x00` again (attempts 99,
+  ok 71). After any 0x85 session the ECU is silent until a key
   cycle. An interrupted flash leaves the loader answering only a 5-baud init at 0x01.
 
 ## Bootstrap loader (bench read path)
@@ -157,3 +175,7 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   reads in the internal ROM area return the mask ROM.
 - Reading the external flash needs the bus registers above set first (external bus is
   off in BSL mode when EA is high).
+- VAGFlasher `bsl read` (KKL cable, FT232R): full 1 MB of the 4B0906018CM read in
+  2 min 19 s at 125000 baud (S0BG=5), identical to the file flashed over the K-line.
+  The 32 KB mask ROM: 41 s at 9600, 7.2 s at 57600, 4.2 s at 125000. At 250000 the
+  cable's own echo is corrupt, so this cable's limit is between 125000 and 250000.
