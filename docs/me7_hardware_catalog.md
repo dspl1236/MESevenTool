@@ -91,9 +91,22 @@ architecture from the ME7.5 images above, consistent with an ST10 with internal 
 - Code fills only 0x00000–0x3FFFF (and a little at 0xE0000); the rest is `FF`.
 - Far calls (`CALLS seg,caddr`, `DA ss MM MM`) target segments 2, 4, 8–0x0B (~437) as
   well as 0x80–0x83. In the ME7.5 images, calls outside the external flash go almost only
-  to segment 0 pages 0–7, i.e. the 32 KB mask ROM (the ME7.5 firmware calls into the
-  mask ROM heavily); segments 1–0x3F get none. Code in segments 2–0x0B needs memory that
-  a mask-ROM C167 board does not have there.
+  to segment 0 below 0x8000 (the first 32 KB of flash, mirrored there; see "Mask ROM vs
+  flash" below); segments 1–0x3F get none. Code in segments 2–0x0B needs memory that an
+  ME7.5 C167 board does not have there.
+
+## Mask ROM vs flash (4B0906018CM)
+
+- The 32 KB mask ROM is **an earlier build of the same Bosch boot code** that occupies
+  the first 32 KB of the flash: 28,937 of 32,768 bytes are identical (80 short
+  differing runs, e.g. patched addresses and an extra 1,158-byte block at 0x21EE).
+- At runtime the segment-0 code is the **flash copy**, not the mask ROM: the startup
+  clears SYSCON.ROMEN (`E604h` → `E204h`), and nyetwurk/ghidra-me7-analyzer (MIT) maps
+  segment 0 as a mirror of flash 0–0x7FFF on ME7.5. Of the 165 distinct segment-0
+  `CALLS` targets in the 4B0906018CM image, 151 follow a `RET`/`RETS` in flash
+  0–0x7FFF (148 in the mask ROM, as the code is nearly the same).
+- The same tool reports the opposite for a Porsche ME7.2 (512 KB): there segment 0 is the
+  mask ROM, not a flash mirror. Check per family.
 
 ## Bus configuration (Bosch startup code)
 
