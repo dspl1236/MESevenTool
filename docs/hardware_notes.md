@@ -42,7 +42,7 @@ Notes:
 
 ## ADC Channel Architecture
 
-### Confirmed: Both ME7.1 (C167CR) and ME7.5 (ST10F27x) use ADC AUTO-SCAN mode
+### Confirmed: Both ME7.1 and ME7.5 (both Infineon C167-family, see [me7_hardware_catalog.md](me7_hardware_catalog.md)) use ADC AUTO-SCAN mode
 
 The ADC hardware runs independently, cycling through all 16 channels continuously.
 An ISR fires after each conversion and stores the result to a RAM buffer:
@@ -62,7 +62,7 @@ Firmware confirmation:
 - `CMP R4, #15` at 0x0783E4 in 8D0907551M: confirms 16-channel scan loop
 - `MOV R4, ADCON` reads confirmed at 0x078E30+ (read result from ADC)
 - 0 writes to ADCON: channel select is hardware auto-scan, not firmware-controlled
-- ME7.5 (ST10): same pattern -- 70 ADCON reads, 0 writes
+- ME7.5 (C167, Bosch-coded mask-ROM part): same pattern -- 70 ADCON reads, 0 writes
 
 ### 2.7T S4/A6: Spare ADC channels (ADC14/15 = EGT pins)
 

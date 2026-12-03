@@ -31,6 +31,11 @@ Two completely different PCBs exist under the same part-number prefix:
 
 Cross-flashing Bosch firmware onto VDO hardware or vice versa = MAF on wrong ADC channel → no load signal → won't run correctly.
 
+> **Unverified (2026-12-02).** The hardware numbers measured from KTAG dumps do not fit
+> this split: DL 0261206890, HN 0261207440, LQ 0261207956, LP 0261207955, PL 0261208188,
+> RN 0261208450. Treat the Bosch/VDO grouping and the AN0/AN14 MAF claim as unconfirmed;
+> measured per-ECU data is in [me7_hardware_catalog.md](me7_hardware_catalog.md).
+
 ### Compatibility table — 06A906032 variants
 
 | From → To | DL/HN | RN/LP | PL (6spd) | HL (5spd) | SL (DSG) | GL (AT) |
