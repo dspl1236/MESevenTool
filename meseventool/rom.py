@@ -16,8 +16,8 @@ Flash: 1 MB (0x100000 bytes) for ME7.5 — Bosch uses a 1MB NOR flash chip
        convenience but the full 1MB file is the native format.
 
 Memory layout (1 MB / 06A-906-032 family):
-  file[0x000000] = C167 address 0x80000  (start of flash in C167 space)
-  file[0x0FFFFF] = C167 address 0xFFFFF  (end of flash / reset vectors)
+  file[0x000000] = C167 address 0x800000 (start of flash; reset/startup vectors)
+  file[0x0FFFFF] = C167 address 0x8FFFFF (end of flash)
 
   Calibration tables are scattered through the flash alongside code.
   XDF offsets are flat file offsets (e.g. KFZW at 0x0120DD in the 1MB file).

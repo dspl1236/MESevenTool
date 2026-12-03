@@ -187,11 +187,9 @@ class Searcher:
         is 0x4000 bytes.  The physical address is:
             physical = (page << 14) | (offset & 0x3FFF)
 
-        For a 512 KB ROM mapped at physical base 0x80000:
-            file_offset = physical & 0x7FFFF
-
-        For a 256 KB ROM mapped at physical base 0xC0000:
-            file_offset = physical & 0x3FFFF
+        The flash sits at physical 0x800000, a multiple of every image size,
+        so the file offset is the physical address masked to the image size:
+            file_offset = physical & (size - 1)      # e.g. & 0x7FFFF for 512 KB
         """
         mask = self.rom.size - 1
         physical = (extp_page << 14) | (offset & 0x3FFF)

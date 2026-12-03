@@ -8,7 +8,8 @@ to add manually).
 Ghidra export workflow:
   1. Open the 1MB ROM in Ghidra
      Language: Infineon C167CR (or generic x86 / generic CPU as fallback)
-     Base address: 0x80000  ← CRITICAL (C167 maps flash from 0x80000)
+     Base address: 0x800000  ← CRITICAL (ME7 flash is at C167 address 0x800000;
+                                 boot-mode read of a 4B0906018CM: segments 0x80-0x8F)
   2. Auto-analyze
   3. Export: File → Export Program → Format = "Symbol Table" (ASCII)
      OR: Script → ExportSymbolsScript (produces JSON)
@@ -19,8 +20,8 @@ Output: Python KnownROM entries ready to paste into known_roms.py,
         AND a maps.py snippet with confirmed data_addr values.
 
 Address conversion:
-  Ghidra exports C167 virtual addresses (0x80000–0xFFFFF).
-  File offset = C167_addr - 0x80000.
+  Ghidra exports C167 addresses (0x800000–0x8FFFFF for a 1 MB image).
+  File offset = C167_addr - 0x800000.
   This script applies that conversion automatically.
 
 Known map symbol names from s4wiki / ME7RomTool naming:
@@ -43,7 +44,7 @@ import sys
 import re
 from pathlib import Path
 
-C167_BASE  = 0x80000    # C167 flash start address
+C167_BASE  = 0x800000   # ME7 flash start in C167 address space
 FILE_LIMIT = 0x100000   # 1MB max
 
 # Map symbol names → metadata (rows, cols, data_width, scale, unit)

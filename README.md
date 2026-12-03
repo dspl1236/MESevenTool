@@ -235,9 +235,9 @@ Calibration page offsets (used for maps and patches, not checksums):
 
 ```
 C167 address  File offset   Content
-0x80000       0x00000       Start of flash
-0xF0000       0x70000       Calibration page (512KB) / 0xF0000 (1MB)
-0xFFFFF       0xFFFFF       End of flash, reset vectors
+0x800000      0x00000       Start of flash, reset/startup vectors
+0x8F0000      0xF0000       Calibration page (1 MB image; 0x70000 in a 512 KB image)
+0x8FFFFF      0xFFFFF       End of flash
 ```
 
 No A15 mirroring — the full flash is live. XDF offsets are flat file offsets.
@@ -376,7 +376,8 @@ ignored). Without a corpus they skip.
 
 MESevenTool does not embed Ghidra. The correct workflow is:
 
-1. Open 1MB ROM in Ghidra: Language = **Infineon C167**, base = `0x80000`
+1. Open 1MB ROM in Ghidra: Language = **Infineon C167**, base = `0x800000`
+   (see also nyetwurk/ghidra-me7-analyzer, MIT, which imports at the same base)
 2. Auto-analyze
 3. Export confirmed symbol addresses to JSON (`File → Export → JSON`)
 4. *(planned)* `tools/ghidra_import.py` will read the JSON and update `known_roms.py`
