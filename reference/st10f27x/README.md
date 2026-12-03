@@ -27,21 +27,21 @@ an AM29F800BB and a Bosch-coded Infineon second processor (see the catalog).
 
 Port0 P0H.7:5 sampled at power-on reset selects the PLL multiplier:
 
-| P0H.7 | P0H.6 | P0H.5 | Multiplier | ME7.5 XTAL | CPU clock |
+| P0H.7 | P0H.6 | P0H.5 | Multiplier | XTAL (example) | CPU clock |
 |-------|-------|-------|-----------|------------|-----------|
 | 1     | 1     | 1     | ×4        | 4 MHz      | 16 MHz    |
 | 1     | 0     | 1     | ×8        | 4 MHz      | 32 MHz    |
 | 0     | 1     | 1     | ×1        | 16 MHz     | 16 MHz    | direct drive
 
-**ME7.5 clock: not measured here.** An earlier version of this page claimed 16 MHz (4 MHz
-×4); that was not sourced. The open-source HaniCore project lists its ME7.5 4B0906018DC
-target as a C167CR at 24 MHz and an 8E0909518AQ at 32 MHz. The bench reader can derive
-the clock from the baud-rate register the bootstrap loader sets (S0BG, C167CR UM ch. 11);
-until then treat any clock-dependent constant as unverified.
+**ME7.5 clock: 24 MHz, measured** on a 4B0906018CM through the bootstrap loader's serial
+port (S0BG values 18/12/5 answered at the baud rates 24 MHz predicts; see
+[the catalog](../../docs/me7_hardware_catalog.md)). An earlier version of this page claimed
+16 MHz (4 MHz ×4) without a source. HaniCore lists its 4B0906018DC target at 24 MHz too,
+and an 8E0909518AQ at 32 MHz (not measured here).
 
 **Implication:** Any timer-based period in the ROM (TVUB, injection pulse width, delay
-loops) is in CPU clock ticks. At 16 MHz: 1 tick = 62.5 ns. Consistent across ME7.1
-and ME7.5 when both run at 16 MHz. Verify BUSCON startup code if clock differs.
+loops) is in CPU clock ticks. At 24 MHz: 1 clock = 41.7 ns. ME7.1 and ME7.1.1 clocks are
+not measured here; do not carry ME7.5 timing constants across families without checking.
 
 ---
 

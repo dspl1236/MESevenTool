@@ -55,8 +55,11 @@ What the table shows:
   it cannot be reflashed. It can be switched off in software (SYSCON.ROMEN): the Bosch
   startup sets `SYSCON = E604h` then `E204h`, i.e. ROMEN cleared once running from
   external flash.
-- Clock: **unverified** (an older note in `reference/st10f27x` said 16 MHz without a
-  source).
+- Clock: **f_CPU = 24 MHz, measured** on the 4B0906018CM in boot mode. Async baud is
+  f_CPU / (32 × (S0BG+1)) (C167CR UM ch. 11), and S0BG = 18, 12 and 5 talked at
+  ~39.5 k, 57600 and 125000 as 24 MHz predicts. (Reading S0BG returns the running baud
+  timer, not the reload value, so the BSL's own setting cannot be read back.) An older
+  note in `reference/st10f27x` said 16 MHz without a source.
 - Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 differs: the
   07K906032S board carries an ST10F275-CEA plus a Bosch-coded Infineon second processor
   (see below).
@@ -144,7 +147,9 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
 - The ECU's `31 C5` checksum matches the CRC VAGFlasher computes, so unchanged sectors
   can be skipped; the boot sector (0x800000) is writable through the loader.
 - Each `10 85` raises the 0x9C attempt counter and sets consistency byte `0x80`, which
-  a complete flash did not clear. After any 0x85 session the ECU is silent until a key
+  a complete flash did not clear at once; after
+  later power cycles the 4B0906018CM reported consistency `0x00` again (attempts 99,
+  ok 71). After any 0x85 session the ECU is silent until a key
   cycle. An interrupted flash leaves the loader answering only a 5-baud init at 0x01.
 
 ## Bootstrap loader (bench read path)
@@ -157,3 +162,7 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   reads in the internal ROM area return the mask ROM.
 - Reading the external flash needs the bus registers above set first (external bus is
   off in BSL mode when EA is high).
+- VAGFlasher `bsl read` (KKL cable, FT232R): full 1 MB of the 4B0906018CM read in
+  2 min 19 s at 125000 baud (S0BG=5), identical to the file flashed over the K-line.
+  The 32 KB mask ROM: 41 s at 9600, 7.2 s at 57600, 4.2 s at 125000. At 250000 the
+  cable's own echo is corrupt, so this cable's limit is between 125000 and 250000.
