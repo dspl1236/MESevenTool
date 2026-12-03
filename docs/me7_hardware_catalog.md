@@ -164,6 +164,61 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   later power cycles the 4B0906018CM reported consistency `0x00` again (attempts 99,
   ok 71). After any 0x85 session the ECU is silent until a key
   cycle. An interrupted flash leaves the loader answering only a 5-baud init at 0x01.
+- **`10 85` needs the standard-session login first** on the 4B0906018CM: without it,
+  `7F 10 33` (security access denied). After it, the kernel's `27 01` (and `27 03`)
+  return a zero seed and accept key `00 00 00 00` (`67 02 34`).
+
+## K-line addresses (5-baud init)
+
+- The ME7 5-baud receiver compares all 8 bits with its address table and ignores parity
+  (NefMoto/NefMotoOpenSource#125, docs `ME7-K-line-addresses.md`), so the address must go
+  out as 8N1 with bit 7 = 0. Bench A/B on the 4B0906018CM: `0x33` sent as 7O1 (= `0xB3`)
+  got no sync; sent as 8N1 it woke the ECU with key bytes `E9 8F`.
+- Two table shapes (same NefMoto doc): `0x01` = KWP1281 with `0x11` = KWP2000, or `0x01` =
+  KWP2000 and no `0x11`. The 4B0906018CM application table (flash 0x1BA80) has `01`
+  (`EF 8F`), `33` (`E9 8F`, OBD; KWP `1A` idents unanswered) and `31`; **no `11`**. The
+  `11` entries at flash 0x3D8 are in the boot sector. Entry layout: address, `55`, key
+  bytes, expected `~KB2`, KWP1281 flag, address complement, ...
+
+## EEPROM (95040)
+
+- 512 B on the C167 SSC, chip select **P4.7** (active low) on the 4B0906018CM; the
+  firmware's driver (flash 0x823134 / 0x823154) sets SSCCON `4637h` and SSCBR `000Bh`
+  (1 MHz). NefMoto's docs give the same P4.7 / 512 B for ME7.1 and ME7.5, and **P6.3**
+  with a 95040, 95P08 (1 KB) or 95160 (2 KB) for ME7.1.1.
+- 32 pages of 16 bytes; bytes 14–15 (little-endian) are a page checksum:
+  `-(sum of bytes 0–13 + page index)` (NefMoto `ME7-eeprom-checksum.md`; some pages also
+  subtract 1 per a descriptor bit). Holds on pages 1 and 2 of all 11 dumps here.
+- Read in boot mode by VAGFlasher `bsl read --what eeprom`: 512 B in 18 s at 125000.
+  Against an older KTAG `.EPR` of the same ECU, 395/512 bytes equal; the rest are the
+  flashed part number at 0x1C0 (`4B0906018CM 0006`), cleared fault memory (0x170–0x1BF),
+  and the tool code records. 0x112–0x115 changed between every read (a running counter,
+  **unverified**).
+- Immobilizer (NefMoto `ME7-eeprom-immo.md`): status at **0x012** (`01` active, `02`/`04`
+  clear; copy at 0x002), login byte at 0x022. Measured:
+
+| ECU (dump) | 0x012 | K-line login |
+|---|---|---|
+| 4B0906018CM | `04` | accepted |
+| 8E0909518AK Uni1 | `02` | accepted |
+| 06A906032HN, 06A906032PL | `02` | **refused** |
+| 06A906032DL | `01` | **refused** |
+
+  So the immobilizer byte alone does not explain the 06A906032 refusals.
+
+## Programming flag (P0602 / VAG 16986)
+
+- Pages 30 and 31: bytes 2–7 = the flash tool code (`VAGFLA` after a VAGFlasher flash,
+  `NEFMTO` in the older KTAG dump), byte 8 bit 7 = the programming flag (NefMoto#5,
+  `P1681-P0602.md`: set by the kernel login, cleared by three matching `33 C5` results
+  with no upload open; measured there on 06A906032NL / 4B0906018CH).
+- **4B0906018CM, bench 2026-12-04: the kernel login did not set it.** `10 85` + kernel
+  `27 01/02` (zero seed), with and without a `27 03` seed request first, nothing written:
+  byte 8 stayed `00` and byte 9 (the counter the NefMoto doc says login advances) stayed
+  `63`. The only change on pages 30/31 was byte 11, `01` → `00`, in the run without
+  `27 03` (meaning **unknown**). Likely reason, **unverified**: here the kernel is entered
+  already unlocked (zero seed) and NefMoto's flag path follows a real kernel seed/key.
+- One dump here has the flag set: `518ak_uni1 (was 018a)`, page 30 byte 8 = `80`.
 
 ## Bootstrap loader (bench read path)
 
