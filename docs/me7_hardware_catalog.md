@@ -60,6 +60,10 @@ What the table shows:
   ~39.5 k, 57600 and 125000 as 24 MHz predicts. (Reading S0BG returns the running baud
   timer, not the reload value, so the BSL's own setting cannot be read back.) An older
   note in `reference/st10f27x` said 16 MHz without a source.
+- Crystal: **8 MHz, derived.** RP0H read in boot mode is `00C1`; RP0H latches P0H at
+  reset, and CLKCFG = RP0H.7–5 = `110` selects f_CPU = f_OSC × 3 (C167CR UM, table 6-1).
+  24 MHz / 3 = 8 MHz. The other RP0H fields: SALSEL `00` (only A19–A16 driven), CSSEL
+  `00`, WRC `1`. The crystal marking itself has not been read.
 - Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 differs: the
   07K906032S board carries an ST10F275-CEA plus a Bosch-coded Infineon second processor
   (see below).
@@ -226,6 +230,9 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   programming session.
 - Entry: P0L.4 low at the end of reset (the boot pad), then host sends `0x00`; the chip
   autobauds and answers its ID byte. 4B0906018CM: `C5` at 9600 baud through the KKL.
+  P0L.4 is data-bus line D4 (Port 0 doubles as the bus); the configuration levels on
+  Port 0 are set at reset by external pull-downs against the C167's internal pull-ups (C167CR UM,
+  PORT0 section and 19.4 "System Startup Configuration"), so grounding the boot pad is what a fitted D4 pull-down would do.
 - The BSL loads 32 bytes to 00'FA40h–FA5Fh and jumps there (C167CR UM ch. 14); data
   reads in the internal ROM area return the mask ROM.
 - Reading the external flash needs the bus registers above set first (external bus is
@@ -234,3 +241,39 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   2 min 19 s at 125000 baud (S0BG=5), identical to the file flashed over the K-line.
   The 32 KB mask ROM: 41 s at 9600, 7.2 s at 57600, 4.2 s at 125000. At 250000 the
   cable's own echo is corrupt, so this cable's limit is between 125000 and 250000.
+
+## Boot-mode write and recovery (VAGFlasher)
+
+All on the 4B0906018CM, FT232R KKL, 125000 baud, December 2026.
+
+- `bsl read --what flash|maskrom|eeprom`: 1 MB in 2 min 19 s; 512 B EEPROM in 18 s.
+- `bsl write FILE`: ME7 checksum gate, per-sector sums computed on the ECU (all 19
+  sectors in 1.1 s), only the sectors that differ are read, erased (AM29F800 word-mode
+  cycles as the Bosch kernel uses them: `AA` → 0x80AAAA, `55` → 0x805554), programmed and
+  read back. The backup is the complete old flash. Round trip stock → Unitronic Stage 2
+  → stock (6 of 19 sectors): 1 min 37 s per write; the ECU booted the Unitronic file;
+  each backup equalled the previous file byte for byte.
+- `bsl write-eeprom FILE`: only the 16-byte pages that differ (WREN, WRITE `02`/`0A`, WIP
+  poll), backup first, refuses a file whose page checksum fails where the ECU's passes.
+  Page 31 changed and restored byte for byte.
+- So a failed K-line flash or a custom image that does not boot is recoverable with the
+  boot pad and a KKL cable, no KTAG.
+
+## Custom firmware: what else runs on the board
+
+From a public NefMoto thread on an ME7.4.4 used as a standalone ECU
+(nefariousmotorsports.com/forum/index.php?topic=22623.0, 2024–2025); **not measured on
+our ME7.5 boards**:
+
+- A small supervisor MCU ("Überwachungsmodul", identified there as an MC68HC05) talks to
+  the C167 over one open-collector line (P2.5 on that ECU) as a pulse-width
+  challenge/response at 50 Hz and resets the ECU about 100 ms after a missing answer,
+  at once after a wrong one. Firmware that does not answer it resets in a loop. The
+  thread lists the 16 challenge/response pulse widths; a reply says the scheme is
+  described in Bosch's MED9.1 function frame ("FUUMKOM", EGAS monitoring concept).
+- The "30380" chip is the CC650 knock IC with a 16-channel ADC (thread, prj).
+- The same thread traces the EEPROM to CS P4.7, CLK P3.13, MTSR P3.9, MRST P3.8, as
+  measured here, and quotes the same port-setup function we found in the 4B0906018CM.
+- A reply says ME7.1 and ME7.5 boards carry a second C167; the ME7.4.4 has one.
+  **Unverified** for the boards here (the 07K906032S ME7.1.1 does have a second
+  Bosch-coded processor, photographed).
