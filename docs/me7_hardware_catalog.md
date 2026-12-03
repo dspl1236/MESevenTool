@@ -57,14 +57,31 @@ What the table shows:
   external flash.
 - Clock: **unverified** (an older note in `reference/st10f27x` said 16 MHz without a
   source).
-- Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 has not been
-  examined; some ME7.1.1 units may use an ST10F27x (**unverified**).
+- Scope: these CPU facts are for the **ME7.5** boards above. ME7.1.1 differs: the
+  07K906032S board carries an ST10F275-CEA plus a Bosch-coded Infineon second processor
+  (see below).
 
-## ME7.1.1 07K906032Q (2.5 BGQ): file only, CPU unverified
+## ME7.1.1 07K906032S (2.5): board photographed
+
+07K906032S, Bosch HW 0261201129, label date 06-08-16, PCB 1 268 314 841-5. Markings:
+
+| Part | Marking |
+|---|---|
+| Main CPU | **ST ST10F275-CEA** (ST10 with internal flash) |
+| Second processor | Infineon `B00017 1037366768 ©BOSCH HA ©SIEMENS 95` (Bosch-coded, like the ME7.5 CPUs) |
+| External flash | AMD AM29F800BB-55SE0 |
+| SRAM (back) | NEC D431000AGW-80Y (1 Mbit) |
+| EEPROM (back) | ST SO-8, marking not legible in the photo |
+| Drivers | Infineon TLE7209-2R; Bosch 30578 SL882.1 (×2), 30424, 30397, 30533 |
+
+So at least this ME7.1.1 uses an ST10F275, unlike the ME7.5 boards (Bosch-coded C167 with
+mask ROM). The 07K906032Q image below fits that.
+
+## ME7.1.1 07K906032Q (2.5 BGQ): file only
 
 One OEM image (HW 0261201127, SW 1037383585, 1 MB). It looks like a different
 architecture from the ME7.5 images above, consistent with an ST10 with internal flash
-(**unverified** until a board photo or a KTAG read):
+(the 07K906032S board above carries an ST10F275):
 
 - Startup is ASCII `\S26AC00` (`5c 5c 53 32 36 41 43 30`), no ERCSU banner, and no
   Bosch bus-configuration block (no `BUSCON0`/`SYSCON` writes in the first 128 KB).
