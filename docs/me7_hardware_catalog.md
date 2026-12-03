@@ -110,17 +110,27 @@ From the mask ROM at offset 0x6474 (mask ROM B; the same bytes sit at 0x6474 of 
 The flash image repeats a variant at 0x00DBE0 (BUSCON0 04AEh, ADDRSEL1 3803h,
 ADDRSEL2 4800h, BUSCON2 064Eh).
 
-## Connector pins (ME7.5, bench)
+## Connector pins (121-pin): ME7.5 vs ME7.1.1
 
-| Pin | Function | Source |
+The same cavity numbers mean different things on the two families. Check which family a
+bench guide was written for before wiring: "12 V on 3, 21, 62, 121" mixes them.
+
+| Pin | ME7.5 (1.8T) | ME7.1.1 (Porsche 0261207696 table) |
 |---|---|---|
-| 3 | KL15 (ignition) | HaniCore wiring note (harness moves) |
-| 21 | **J271 main-relay drive (ECU output)**: do not feed 12 V | HaniCore 4B0906018DC pin table |
-| 43 | K-line | HaniCore |
-| 62 | KL30 (permanent B+) | HaniCore (ME7.1.1 table) |
-| 121 | main-relay-switched supply: **needs switched +12 V on the bench** for the programming session (without it `10 85` gives ~100 `7F 10 78` then a reset) | bench, 8E0909518AK |
+| 3 | KL15 (ignition) | relay-switched DME main power (`U_U_UBR`) |
+| 21 | **J271 main-relay drive, ECU output: do not feed 12 V** | **KL15 (ignition), +12 V input** (`U_U_KL15`) |
+| 23 | not described in the source | main-relay drive, terminal 85 low side (`A_S_HR`) |
+| 43 | K-line | K-line (`DIAK_S`) |
+| 62 | KL30 assumed, **unverified** for ME7.5 | KL30, permanent B+ (`U_U_UBD`) |
+| 121 | main-relay-switched supply: **needs switched +12 V on the bench** for the programming session (without it `10 85` gives ~100 `7F 10 78` then a reset). **Not needed for boot mode** (bench, user report) | not assigned |
 
-HaniCore (github.com/MartinHani/HaniCore, GPL-3.0) is cited for facts only.
+Sources:
+- **ME7.5:**
+  - pin 21 from HaniCore's 4B0906018DC pin table;
+  - pins 3 and 121 from HaniCore's harness-move note ("KL15 3 → 21, relay-switched feed 121 → 3, main-relay drive 21 → 23", moving an ME7.1.1 onto an ME7.5 harness);
+  - the pin 121 behaviour measured on the bench 8E0909518AK.
+- **ME7.1.1:** HaniCore's generated ME7.1.1 pinout (Porsche board, rows marked VERIFIED there). Other ME7.1.1 boards (e.g. the 07K906032S above) are not checked against it.
+- HaniCore (github.com/MartinHani/HaniCore, GPL-3.0) is cited for facts only.
 
 ## K-line flashing (VAGFlasher, KWP2000)
 
@@ -139,6 +149,8 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
 
 ## Bootstrap loader (bench read path)
 
+- Pin 121 is not needed in boot mode (bench, user report); it only gates the KWP2000
+  programming session.
 - Entry: P0L.4 low at the end of reset (the boot pad), then host sends `0x00`; the chip
   autobauds and answers its ID byte. 4B0906018CM: `C5` at 9600 baud through the KKL.
 - The BSL loads 32 bytes to 00'FA40h–FA5Fh and jumps there (C167CR UM ch. 14); data
