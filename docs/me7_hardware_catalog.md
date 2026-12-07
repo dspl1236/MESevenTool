@@ -270,6 +270,14 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   one byte changed). Boot mode does not check the immobilizer.
 - Without pin 121 (older bench) the same request ended in `7F 10 78`s and silence.
 - After `10 85` the ECU answers only a 5-baud init at `0x01` until a power cycle.
+- **K-line write, bench 2026-12-07:** VAGFlasher `flash` with the stock file skipped all
+  19 sectors (`31 C5` matched) and closed with matching checksums. A copy with one byte
+  changed (0x8D0080 `FF` → `5A`, checksums corrected) wrote and verified three sectors
+  (0x810000 multipoint entry, 0x8D0000, 0x8F0000 main checksum) in 110 s; the ECU
+  started, read back the change over K-line, and the stock file then restored the same
+  three sectors in 120 s. Consistency read `0x00` after each power cycle. The 0x9C
+  "successful" count rose by more than one per session (3 → 16 → 22), so it is not a
+  plain session counter (**meaning unverified**).
 
 Precondition byte seen per ECU on this bench: 4B0906018CM, 8E0909518AK, 06AUNI032BT,
 06A906032HN/RN `0x00`; 06A906032DL (immobilizer on) and 07K906032S `0x02`.
