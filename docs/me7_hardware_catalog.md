@@ -16,7 +16,7 @@ carry older claims; where they disagree, this file says which measurement disagr
 |---|---|---|---|---|---|---|---|
 | 8E0909518AK (A4 B6 1.8T) | 0261208230 | 1037369307 (stock), 1037378109 (Unitronic Stage 1) | `fa 00 cc 76` | A | **accepted** (levels 01, 03) | refused, NRC 11, in 0x86 and 0x85 | KTAG ×3, bench |
 | 4B0906018CM (Passat/A4/A6 1.8T) | 0261207435 | 1037366150 | `fa 00 70 64` | B | **accepted** (levels 01, 03; also in 0x89/0x83) | refused, NRC 11 (0x86); loader: NRC 0x90 | KTAG, bench |
-| 06A906032DL | 0261206890 | 1037368009 (also a 1037360227 file) | `fa 00 70 64` | B | **refused** at all 14 levels: NRC 11 outside a session, NRC 10 in 0x81/0x86 | — | KTAG, bench |
+| 06A906032DL | 0261206890 | 1037368009 (also a 1037360227 file) | `fa 00 70 64` | B | application: **stub** (NRC 11 outside a session, NRC 10 in 0x81/0x86); **kernel: accepted** after `10 85` (needs pin 121 and immobilizer precondition clear, see below) | **works** in the 0x85 kernel: 1 MB identical to the KTAG file | KTAG, bench |
 | 06A906032HN (OEM file on a Mk4 2.0 ECU) | 0261207440 | 1037363908 | `fa 00 70 64` | B | **refused** (as DL) | — | KTAG, bench |
 | 06A906032PL (Unitronic, reports 06AUNI032BT) | 0261208188 (stock file) | 1037367517 (stock file) | `fa 00 70 64` | B | **refused** (as DL) | — | KTAG, bench |
 | 06A906032RN | 0261208450 | 1037368613 | `fb 00 70 64` (Unitronic Uni2+ file) | B | not bench-tested | — | KTAG |
@@ -28,15 +28,14 @@ What the table shows:
 
 - **Mask ROM follows the startup group exactly**: every `fa 00 cc 76` image pairs with
   mask ROM A, every `fa 00 70 64` image with mask ROM B.
-- **The 06A906032 login refusal is not explained by the mask ROM or the startup code.**
-  The 4B0906018CM has the same mask ROM (B) and startup bytes as the 06A906032s and
-  accepts the login. Open lead: the EEPROM. The DL reported 0x9C precondition bit
-  `0x02` (labelled "immobilizer not authenticated" in NefMoto's documentation), but
-  the HN refused with that bit clear. Of the 512 B EEPROMs, only the 4B0906018CM's has
-  byte 0x0F = `A5` (all others `5A`). **Unverified as a cause.**
-- **No K-line read** on any firmware tested: the application refuses 0x23/0x35, and the
-  programming loader refuses them with NRC 0x90 in data formats 00/11/01/10. Reading
-  needs the C167 bootstrap loader (below).
+- **The 06A906032 login refusal is explained by the application firmware** (DL, traced
+  and bench-tested 2026-12-05; see "06A906032: SecurityAccess stub" below): its
+  SecurityAccess handler is a stub, and the real seed/key lives in the programming
+  kernel. Not the mask ROM, startup code or EEPROM.
+- **K-line read:** the applications refuse 0x23/0x35. The 06A906032DL kernel (after
+  `10 85`) serves RequestUpload: the full 1 MB matched the KTAG file. On the 4B0906018CM
+  the loader refused uploads with NRC 0x90 in data formats 00/11/01/10, so check per
+  image; the C167 bootstrap loader (below) reads any of them.
 - The `ecu_compatibility.md` hardware split "Bosch `0 261 206 8xx` (DL, HN) / VDO
   `0 261 206 9xx` (RN, LP, PL)" does not match these hardware numbers (HN 0261207440,
   RN 0261208450, LP 0261207955, PL 0261208188); the MAF-channel claim attached to it is
@@ -84,6 +83,42 @@ What the table shows:
 So at least this ME7.1.1 uses an ST10F275, unlike the ME7.5 boards (Bosch-coded C167 with
 mask ROM). The 07K906032Q image below fits that.
 
+## ME7.1.1 07K906032S: bench (K-line), 2026-12-04
+
+FT232R KKL on pin 43 (K-line); CAN not wired.
+
+- **Wake:** fast init at header 0x10, key bytes `EF 8F`. 5-baud at 0x01 and 0x11 got no
+  sync. No `55 KB1 KB2` table in the external flash.
+- **Ident:** 0x87 is a version record (`P0000 A00.000`), part number from 0x9B
+  (`07K906032S  9652`), 0x88 and 0x90 both return the VIN, 0x91 `07K906032Q`
+  (hardware part), 0x92 `0261201129`, 0x94 `1037383589`. 0x9C preconditions `0x02`.
+- **Login:** `27 01` in the default session (or after `10 89`) with the ME7 key
+  (sa2_me7, index 0x3F, five rounds) → `67 02 34`. One unanswered seed or refused key
+  makes every later `27 01`, in every session, answer `7F 27 10` until a power cycle
+  (still locked after 92 s).
+- **Read:** after the login, `10 86` (no baud byte) and RequestUpload (`75 3F`, 63-byte
+  blocks). `10 85` with any baud byte answers `7F 10 12`. Upload map: 0x000000–0x00FFFF
+  refused (`7F 35 52`); 0x010000–0x0BFFFF code; 0x0C0000–0x0DFFFF mostly `FF`;
+  0x0E0000–0x0F7BFF data, with live RAM at 0x0F4000; 0x0F7C00–0x0FFFFF refused;
+  0x800000–0x8FFFFF the external 29F800. A single upload of 0x010000+0xF0000 got
+  `7F 35 53`; 64 KB pieces worked. About 30 min per MB at 10400.
+- **Clock:** `MOV S0BG,#0077h` gives the 10400 rate, so **f_CPU = 40 MHz**
+  (40 MHz / (32 × 120) = 10417).
+- **Faster session baud: not working.** `10 86 50` and `10 86 64` are accepted
+  (`50 86 50`), `10 86 14` is refused (`7F 10 12`), but after the switch the ECU
+  answered nothing at any host rate from 9,000 to 136,000 baud (3 % steps).
+- **Programming over K-line is refused by design.** The segment-2 KWP stack's session
+  handler (0x02B0E4: 0x83, 0x89, 0x85, 0x86) answers `7F 10 12` to `10 85` when the link
+  state byte at 0x402C has high nibble 2. The `0x2x` states are set next to the K-line
+  (ASC0) code; the `0x3x` states at 0x032AE4–0x032C9A, beside the constants 0x201 and
+  0x740 (VW TP 2.0 engine channel), and `0x4x` beside 0x7E0/0x7E8 (OBD CAN). So
+  `10 85` is allowed only over CAN. `10 83` is accepted over K-line; inside it `10 85`
+  gives `7F 10 33` until a login, then `7F 10 12` for all 256 baud bytes.
+- **Boot mode: no answer.** Pin 24 of the 29F800 grounded (the usual ME7.1.1 boot pin),
+  ignition-on procedure, `0x00` at 9600 and 57600: only the echo, never the ST10
+  acknowledge `D5`. Not resolved (candidates: wrong pad on this board, CAN1_RxD low
+  selecting CAN boot, K-line not reaching RxD0 in boot mode).
+
 ## ME7.1.1 07K906032Q (2.5 BGQ): file only
 
 One OEM image (HW 0261201127, SW 1037383585, 1 MB). It looks like a different
@@ -92,7 +127,9 @@ architecture from the ME7.5 images above, consistent with an ST10 with internal 
 
 - Startup is ASCII `\S26AC00` (`5c 5c 53 32 36 41 43 30`), no ERCSU banner, and no
   Bosch bus-configuration block (no `BUSCON0`/`SYSCON` writes in the first 128 KB).
-- Code fills only 0x00000–0x3FFFF (and a little at 0xE0000); the rest is `FF`.
+- Code fills only 0x00000–0x3FFFF (and a little at 0xE0000); the rest is `FF`. This
+  is the external flash only: on the 07K906032S the ST10's internal flash
+  (0x010000–0x0BFFFF) holds further code that such a file does not contain.
 - Far calls (`CALLS seg,caddr`, `DA ss MM MM`) target segments 2, 4, 8–0x0B (~437) as
   well as 0x80–0x83. In the ME7.5 images, calls outside the external flash go almost only
   to segment 0 below 0x8000 (the first 32 KB of flash, mirrored there; see "Mask ROM vs
@@ -208,7 +245,42 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
 | 06A906032HN, 06A906032PL | `02` | **refused** |
 | 06A906032DL | `01` | **refused** |
 
-  So the immobilizer byte alone does not explain the 06A906032 refusals.
+  So the immobilizer byte alone does not explain the 06A906032 refusals (the login is a
+  stub; see "06A906032: SecurityAccess stub" below), but it does gate the DL's
+  programming session: with `01` the 0x9C precondition bit `0x02` is set and `10 85`
+  is refused.
+
+## 06A906032: SecurityAccess stub and the immobilizer precondition
+
+06A906032DL (SW 1037368009), bench 2026-12-05, FT232R KKL, pins 3/62/121 fed:
+
+- **SecurityAccess in the application is a stub.** The KWP service map at flash 0x81A858
+  (index by service ID) points `0x27` at entry 8 of the handler table at 0x81A7C0, which
+  is 0x83A474: a function that only sends `7F 27 10`. Outside a session the reply is
+  `7F 27 11`. The real seed/key handler (attempt counter, `67 xx 34`) sits at
+  0x80B0F0–0x80B190 in the kernel area. So the order is **`10 85` first, login after**,
+  the reverse of the 4B0906018CM.
+- **`10 85` checks the programming preconditions** (ident 0x9C byte 3) after accepting
+  the request: with bit `0x02` set (NefMoto's label: immobilizer not authenticated) the
+  handler (0x83A17C) answered `7F 10 78` three times, then `7F 10 22`. The immediate
+  `7F 10 22` path tests a non-zero word at 0xF89C first (engine speed, per NefMoto).
+- Changing only the EEPROM immobilizer status (0x012 and 0x022, `01` → `02`, page 1/2
+  checksums fixed) cleared the bit: `10 85` → `50 85 14` after six `78`s, kernel login
+  granted, `31 C5` on the boot sector matched the stock file (and did not match with
+  one byte changed). Boot mode does not check the immobilizer.
+- Without pin 121 (older bench) the same request ended in `7F 10 78`s and silence.
+- After `10 85` the ECU answers only a 5-baud init at `0x01` until a power cycle.
+- **K-line write, bench 2026-12-07:** VAGFlasher `flash` with the stock file skipped all
+  19 sectors (`31 C5` matched) and closed with matching checksums. A copy with one byte
+  changed (0x8D0080 `FF` → `5A`, checksums corrected) wrote and verified three sectors
+  (0x810000 multipoint entry, 0x8D0000, 0x8F0000 main checksum) in 110 s; the ECU
+  started, read back the change over K-line, and the stock file then restored the same
+  three sectors in 120 s. Consistency read `0x00` after each power cycle. The 0x9C
+  "successful" count rose by more than one per session (3 → 16 → 22), so it is not a
+  plain session counter (**meaning unverified**).
+
+Precondition byte seen per ECU on this bench: 4B0906018CM, 8E0909518AK, 06AUNI032BT,
+06A906032HN/RN `0x00`; 06A906032DL (immobilizer on) and 07K906032S `0x02`.
 
 ## Programming flag (P0602 / VAG 16986)
 
@@ -223,6 +295,10 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   `27 03` (meaning **unknown**). Likely reason, **unverified**: here the kernel is entered
   already unlocked (zero seed) and NefMoto's flag path follows a real kernel seed/key.
 - One dump here has the flag set: `518ak_uni1 (was 018a)`, page 30 byte 8 = `80`.
+- **06A906032DL, bench 2026-12-05:** after the `10 85` probes the 0x9C consistency byte
+  read `0x80` (attempts rising by one per session). VAGFlasher `clear-flag` (kernel
+  closing checksums over the stock image, all matched) and a power cycle brought it back
+  to `0x00`, with the successful count up by one.
 
 ## Bootstrap loader (bench read path)
 
