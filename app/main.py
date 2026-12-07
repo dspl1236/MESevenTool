@@ -26,8 +26,9 @@ try:
         QTableWidget, QTableWidgetItem, QHeaderView, QStatusBar,
         QTextEdit, QGridLayout, QMessageBox, QAction,
         QDialogButtonBox, QDialog, QPlainTextEdit, QLineEdit, QComboBox,
+        QProgressBar,
     )
-    from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QProcess, QSettings
+    from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QProcess, QSettings, QObject
     from PyQt5.QtGui import QColor
     _HAS_QT = True
 except ImportError:
@@ -1036,6 +1037,237 @@ class FlashDialog(QDialog):
         self._btn_start.setEnabled(True); self._btn_stop.setEnabled(False); self._btn_close.setEnabled(True)
 
 
+class _JobSignals(QObject if _HAS_QT else object):
+    """Thread-to-GUI bridge for a VAGFlasher job: emitted from the worker
+    thread, queued by Qt to slots in the GUI thread."""
+    if _HAS_QT:
+        log = pyqtSignal(str)
+        event = pyqtSignal(object)          # vagflasher ProgressEvent
+        plan = pyqtSignal(object)           # vagflasher FlashPlan
+        cancellable = pyqtSignal(bool)
+        done = pyqtSignal(str, str)         # outcome ("ok" | "failed" | "cancelled"), message
+
+
+class LibraryFlashDialog(QDialog):
+    """Save and Flash through VAGFlasher's job layer, in-process.
+
+    Start runs the file checks (VAGFlasher's checksum gate on top of
+    MESevenTool's), then the flash, with per-sector progress.  Identify
+    connects and reads the ECU's ident and hints without writing.  Cancel is
+    honoured until the first erase; from then on the library refuses it and
+    the write runs to the end.  Nothing starts until a button is pressed."""
+
+    SECTOR_COLS = ("#", "Address", "Size", "State")
+
+    def __init__(self, parent, jobs, rom_path: str, dry_run: bool, where: str):
+        super().__init__(parent)
+        self.jobs = jobs
+        self.rom_path = rom_path
+        self.dry_run = dry_run
+        self.exit_code = None               # 0 ok, 1 failed, 2 cancelled; None: not started
+        self.outcome = ""
+        self._busy = False
+        self._kind = ""                     # identify | flash | dry run
+        self._ctx = None
+        self._thread = None
+        self._sig = _JobSignals(self)
+        self._sig.log.connect(self._append)
+        self._sig.event.connect(self._on_event)
+        self._sig.plan.connect(self._on_plan)
+        self._sig.cancellable.connect(self._on_cancellable)
+        self._sig.done.connect(self._on_done)
+
+        self.setWindowTitle("Save and Flash (VAGFlasher)" + ("  (dry run)" if dry_run else ""))
+        self.setMinimumSize(780, 560)
+        lay = QVBoxLayout(self)
+        head = QLabel(f"<b>File:</b> {rom_path}<br><b>ECU link:</b> {where}<br>"
+                      + ("Dry run: VAGFlasher checks the file and plans the sectors; "
+                         "it does not connect to the ECU."
+                         if dry_run else
+                         f"<span style='color:{C_RED}'>Start flash writes this file to the ECU. "
+                         "Ignition on, battery charger connected, do not interrupt.</span>"))
+        head.setWordWrap(True)
+        head.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(head)
+        self._bar = QProgressBar(); self._bar.setRange(0, 1); self._bar.setValue(0)
+        self._bar.setFormat("idle")
+        lay.addWidget(self._bar)
+        self._sectors = QTableWidget(0, len(self.SECTOR_COLS))
+        self._sectors.setHorizontalHeaderLabels(self.SECTOR_COLS)
+        self._sectors.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self._sectors.setEditTriggers(QTableWidget.NoEditTriggers)
+        lay.addWidget(self._sectors, 1)
+        self._log = QPlainTextEdit(); self._log.setReadOnly(True)
+        self._log.setStyleSheet(f"background:{C_BG2}; color:{C_FG}; font-family:Consolas,monospace;")
+        lay.addWidget(self._log, 1)
+        row = QHBoxLayout()
+        self._btn_ident = QPushButton("Identify ECU")
+        self._btn_ident.clicked.connect(self.identify)
+        self._btn_start = QPushButton("Start dry run" if dry_run else "Start flash")
+        self._btn_start.setStyleSheet(btn_style(C_AMBER if dry_run else C_RED))
+        self._btn_start.clicked.connect(self.start)
+        self._btn_cancel = QPushButton("Cancel"); self._btn_cancel.setEnabled(False)
+        self._btn_cancel.clicked.connect(self._cancel)
+        self._btn_close = QPushButton("Close"); self._btn_close.clicked.connect(self.accept)
+        for b in (self._btn_ident, self._btn_start, self._btn_cancel):
+            row.addWidget(b)
+        row.addStretch(); row.addWidget(self._btn_close)
+        lay.addLayout(row)
+
+    # ── helpers ──
+    def log_text(self) -> str:
+        return self._log.toPlainText()
+
+    @property
+    def busy(self) -> bool:
+        return self._busy
+
+    def _append(self, text: str):
+        self._log.appendPlainText(str(text).rstrip("\n"))
+
+    def _set_busy(self, busy: bool):
+        self._busy = busy
+        for b in (self._btn_ident, self._btn_start, self._btn_close):
+            b.setEnabled(not busy)
+        self._btn_cancel.setEnabled(busy)
+
+    def _run(self, fn):
+        """Run ``fn(ctx)`` on a worker thread."""
+        import threading
+        from vagflasher.gui.jobs import JobContext
+        from vagflasher.platforms.me7 import ME7Cancelled
+        if self._busy:
+            return False
+        sig = self._sig
+        ctx = JobContext(log=sig.log.emit, on_event=sig.event.emit,
+                         on_cancellable=sig.cancellable.emit)
+        self._ctx = ctx
+
+        def work():
+            try:
+                fn(ctx)
+                sig.done.emit("ok", "")
+            except ME7Cancelled as e:
+                sig.done.emit("cancelled", str(e))
+            except Exception as e:       # library errors carry the hints; show them, never crash
+                sig.done.emit("failed", str(e) or type(e).__name__)
+
+        self._set_busy(True)
+        self._thread = threading.Thread(target=work, name="meseventool-flash", daemon=True)
+        self._thread.start()
+        return True
+
+    def wait(self, timeout: float = 60.0) -> bool:
+        """Join the worker (tests); queued signals still need processEvents()."""
+        if self._thread is not None:
+            self._thread.join(timeout)
+            return not self._thread.is_alive()
+        return True
+
+    # ── actions ──
+    def identify(self):
+        def job(ctx):
+            r = self.jobs.identify(ctx)
+            ident = r.identity
+            for label, k in (("Part number", "part_number"), ("Software", "software_number"),
+                             ("SW version", "software_version"), ("Program ID", "program_id"),
+                             ("VIN", "vin")):
+                v = getattr(ident, k, "")
+                if v:
+                    ctx.log(f"{label:<12}: {v}")
+            for line in r.status_lines:
+                ctx.log(line)
+            for h in r.hints:
+                ctx.log("HINT: " + h)
+        self._kind = "identify"
+        self._append("── Identify ──")
+        self._run(job)
+
+    def start(self):
+        dry = self.dry_run
+
+        def job(ctx):
+            plan = self.jobs.prepare_flash(ctx, Path(self.rom_path), "check")
+            self._sig.plan.emit(plan)
+            if dry:
+                ctx.log(f"Dry run: {len(plan.blocks)} sectors planned; nothing sent to the ECU.")
+                return
+            r = self.jobs.flash(ctx, plan)
+            ctx.log(f"Flash complete: {r.written} sector(s) written, {r.matched} unchanged, "
+                    f"of {r.sectors}. Power-cycle the ECU (ignition off for 10 s).")
+        self._kind = "dry run" if dry else "flash"
+        self.exit_code = None
+        self._append("── Dry run ──" if dry else "── Flash ──")
+        self._run(job)
+
+    def _cancel(self):
+        if self._ctx is None:
+            return
+        if self._ctx.request_cancel():
+            self._append("[cancel requested: stopping at the next safe point]")
+        else:
+            self._append("[cancel refused: the ECU is being erased/written; "
+                         "stopping now would leave it unbootable. The write runs to the end.]")
+
+    # ── slots ──
+    def _on_plan(self, plan):
+        self._sectors.setRowCount(len(plan.blocks))
+        for i, b in enumerate(plan.blocks):
+            addr = getattr(b, "address", 0); data = getattr(b, "data", b"")
+            for c, txt in enumerate((str(i + 1), f"0x{addr:06X}", f"{len(data) // 1024} KB", "planned")):
+                self._sectors.setItem(i, c, QTableWidgetItem(txt))
+
+    def _on_event(self, ev):
+        if ev.op in ("read", "write") and ev.total:
+            self._bar.setRange(0, ev.total); self._bar.setValue(ev.done)
+            self._bar.setFormat(f"{ev.op} %p%")
+        elif ev.op == "sector" and ev.index:
+            row = ev.index - 1
+            if row >= self._sectors.rowCount():
+                self._sectors.setRowCount(row + 1)
+            self._sectors.setItem(row, 3, QTableWidgetItem(ev.state))
+            if ev.count:
+                self._bar.setRange(0, ev.count); self._bar.setValue(ev.index)
+                self._bar.setFormat(f"sector {ev.index}/{ev.count}: {ev.state}")
+        elif ev.op == "committed":
+            self._append("[first erase: from here the write cannot be cancelled]")
+
+    def _on_cancellable(self, ok: bool):
+        self._btn_cancel.setText("Cancel" if ok else "Cancel (refused while writing)")
+
+    def _on_done(self, outcome: str, msg: str):
+        self._set_busy(False)
+        self._btn_cancel.setText("Cancel")
+        if self._kind == "identify":           # never counts as a flash result
+            self._append("[identify finished]" if outcome == "ok" else f"[identify {outcome}] {msg}")
+            return
+        self.outcome = outcome
+        if outcome == "ok":
+            self.exit_code = 0
+            self._append(f"[finished: {self._kind} OK]")
+        elif outcome == "cancelled":
+            self.exit_code = 2
+            self._append(f"[cancelled] {msg}")
+        else:
+            committed = self._ctx is not None and not self._ctx.cancellable
+            self.exit_code = 1
+            self._append(f"[FAILED] {msg}")
+            self._append("   FLASH NOT CONFIRMED" + (
+                ": sectors were erased; flash again before power-cycling, or recover in boot mode."
+                if committed else ": nothing was erased."))
+
+    def reject(self):
+        if self._busy:                        # Esc / window close while a job runs
+            self._append("[a job is running; wait for it to finish]")
+            return
+        super().reject()
+
+    def accept(self):
+        if self._busy:
+            return
+        super().accept()
+
+
 class MESevenWindow(QMainWindow):
     """Main application window."""
 
@@ -1289,8 +1521,8 @@ class MESevenWindow(QMainWindow):
         self.btn_flash.setStyleSheet(btn_style(C_RED))
         self.btn_flash.setEnabled(False)
         self.btn_flash.setToolTip(
-            "Save the ROM (checksums must be valid) and hand the file to the external flasher\n"
-            "configured under Tools → Flasher Settings (VAGFlasher by default).")
+            "Save the ROM (checksums must be valid) and flash it: in-process through VAGFlasher\n"
+            "when installed, otherwise the command under Tools → Flasher Settings.")
         self.btn_flash.clicked.connect(self._on_save_and_flash)
         tb_lay.addWidget(self.btn_flash)
 
@@ -1523,39 +1755,58 @@ class MESevenWindow(QMainWindow):
 
     def _show_flash_settings_dialog(self):
         st = self._flash_settings()
+        lib = _flasher.vagflasher_available()
         dlg = QDialog(self)
         dlg.setWindowTitle("Flasher Settings")
         dlg.setMinimumWidth(640)
         lay = QGridLayout(dlg)
-        intro = QLabel("Command line used by Save and Flash. Placeholders: {file} {ecu} {interface} "
-                       "{host} {dll}. VAGFlasher's ME7 platform is still 'milestone 2' upstream; "
-                       "until it lands the run ends with its NotImplementedError.")
+        intro = QLabel("Save and Flash runs VAGFlasher in-process when it is installed "
+                       "(back end 'auto' or 'library'): live sector progress, KKL cable support, "
+                       "and VAGFlasher's own hints. The command line is the fallback, or any other "
+                       "flasher: placeholders {file} {ecu} {interface} {host} {dll} {port}.")
         intro.setWordWrap(True)
         lay.addWidget(intro, 0, 0, 1, 2)
-        cmd = QLineEdit(st.command); lay.addWidget(QLabel("Command"), 1, 0); lay.addWidget(cmd, 1, 1)
+        backend = QComboBox(); backend.addItems(list(_flasher.BACKENDS))
+        backend.setCurrentText(st.backend if st.backend in _flasher.BACKENDS else "auto")
+        lay.addWidget(QLabel("Back end"), 1, 0); lay.addWidget(backend, 1, 1)
         iface = QComboBox(); iface.addItems(list(_flasher.INTERFACES))
         if st.interface in _flasher.INTERFACES:
             iface.setCurrentText(st.interface)
         lay.addWidget(QLabel("Interface"), 2, 0); lay.addWidget(iface, 2, 1)
+        port = QComboBox(); port.setEditable(True)
+        port.addItem("auto", "auto")
+        for dev, label in _flasher.kkl_ports():
+            port.addItem(label, dev)
+        i = port.findData(st.port)
+        if i >= 0:
+            port.setCurrentIndex(i)
+        else:
+            port.setEditText(st.port)
+        lay.addWidget(QLabel("KKL port"), 3, 0); lay.addWidget(port, 3, 1)
         host = QLineEdit(st.host); host.setPlaceholderText("FunkBridge host, e.g. funkbridge.local")
-        lay.addWidget(QLabel("Host"), 3, 0); lay.addWidget(host, 3, 1)
+        lay.addWidget(QLabel("Host"), 4, 0); lay.addWidget(host, 4, 1)
         dll = QLineEdit(st.dll); dll.setPlaceholderText("J2534 DLL path (blank = auto-detect)")
-        lay.addWidget(QLabel("J2534 DLL"), 4, 0); lay.addWidget(dll, 4, 1)
-        extra = QLineEdit(" ".join(st.extra_args)); extra.setPlaceholderText("extra arguments")
-        lay.addWidget(QLabel("Extra args"), 5, 0); lay.addWidget(extra, 5, 1)
-        dry = QCheckBox("Dry run (--dry-run: validate only, never connect to the ECU)")
-        dry.setChecked(st.dry_run); lay.addWidget(dry, 6, 0, 1, 2)
+        lay.addWidget(QLabel("J2534 DLL"), 5, 0); lay.addWidget(dll, 5, 1)
+        cmd = QLineEdit(st.command); lay.addWidget(QLabel("Command"), 6, 0); lay.addWidget(cmd, 6, 1)
+        extra = QLineEdit(" ".join(st.extra_args)); extra.setPlaceholderText("extra arguments (command line only)")
+        lay.addWidget(QLabel("Extra args"), 7, 0); lay.addWidget(extra, 7, 1)
+        dry = QCheckBox("Dry run (check the file and plan the sectors; never connect to the ECU)")
+        dry.setChecked(st.dry_run); lay.addWidget(dry, 8, 0, 1, 2)
         found = _flasher.executable(_flasher.build_command(st, "x.bin", "me7"))
-        status = QLabel(f"Flasher executable: {found or 'NOT FOUND on PATH'}")
-        status.setStyleSheet(f"color:{C_GREEN if found else C_RED};")
-        lay.addWidget(status, 7, 0, 1, 2)
+        status = QLabel(f"VAGFlasher library: {'installed' if lib else 'not installed'}   ·   "
+                        f"command executable: {found or 'not found on PATH'}")
+        status.setStyleSheet(f"color:{C_GREEN if (lib or found) else C_RED};")
+        lay.addWidget(status, 9, 0, 1, 2)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dlg.accept); buttons.rejected.connect(dlg.reject)
-        lay.addWidget(buttons, 8, 0, 1, 2)
+        lay.addWidget(buttons, 10, 0, 1, 2)
         if dlg.exec_() == QDialog.Accepted:
+            p = port.currentData() if port.currentText() == port.itemText(port.currentIndex()) else None
             new = _flasher.FlashSettings(command=cmd.text().strip() or _flasher.DEFAULT_COMMAND,
                                          interface=iface.currentText(), host=host.text().strip(),
                                          dll=dll.text().strip(), dry_run=dry.isChecked(),
+                                         port=(p or port.currentText().strip() or "auto"),
+                                         backend=backend.currentText(),
                                          extra_args=_flasher._split(extra.text()) if extra.text().strip() else [])
             self._save_flash_settings(new)
             self._set_status("Flasher settings saved")
@@ -1580,18 +1831,25 @@ class MESevenWindow(QMainWindow):
             if self._dirty or not self._rom.path:
                 return                                   # save cancelled or failed
         settings = self._flash_settings()
-        problems = _flasher.preflight(settings, self._rom, self._rom.path, cs.all_ok, self._dirty)
+        problems = _flasher.preflight(settings, self._rom, self._rom.path, cs.all_ok, self._dirty,
+                                      kwpbridge_running=bool(self._kwpbridge_running()))
         if problems:
             QMessageBox.warning(self, "Cannot flash", "\n".join("• " + p for p in problems))
             return
         ecu = _flasher.ecu_token(self._profile.ecu_hw if self._profile else "")
-        argv = _flasher.build_command(settings, self._rom.path, ecu)
-        dlg = FlashDialog(self, argv, self._rom.path, settings.dry_run)
+        if _flasher.uses_library(settings):
+            where = (f"KKL {settings.port}" if settings.interface == "kkl"
+                     else f"J2534 {settings.dll or '(auto-detect)'}") + f", {ecu}"
+            dlg = LibraryFlashDialog(self, _flasher.library_jobs(settings, ecu), self._rom.path,
+                                     settings.dry_run, where)
+        else:
+            argv = _flasher.build_command(settings, self._rom.path, ecu)
+            dlg = FlashDialog(self, argv, self._rom.path, settings.dry_run)
         dlg.exec_()
         if dlg.exit_code is None:
             self._set_status("Flash not started")
         elif dlg.exit_code == 0:
-            self._set_status(f"Flasher finished OK  ·  {Path(self._rom.path).name}"
+            self._set_status(f"Flash finished OK  ·  {Path(self._rom.path).name}"
                              + ("  (dry run)" if settings.dry_run else ""))
         else:
             self._set_status(f"Flasher exited with code {dlg.exit_code}  ·  flash NOT confirmed")
