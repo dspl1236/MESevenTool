@@ -19,7 +19,7 @@ carry older claims; where they disagree, this file says which measurement disagr
 | 06A906032DL | 0261206890 | 1037368009 (also a 1037360227 file) | `fa 00 70 64` | B | application: **stub** (NRC 11 outside a session, NRC 10 in 0x81/0x86); **kernel: accepted** after `10 85` (needs pin 121 and immobilizer precondition clear, see below) | **works** in the 0x85 kernel: 1 MB identical to the KTAG file | KTAG, bench |
 | 06A906032HN (OEM file on a Mk4 2.0 ECU) | 0261207440 | 1037363908 | `fa 00 70 64` | B | **refused** (as DL) | — | KTAG, bench |
 | 06A906032PL (Unitronic, reports 06AUNI032BT) | 0261208188 (stock file) | 1037367517 (stock file) | `fa 00 70 64` | B | **refused** (as DL) | — | KTAG, bench |
-| 06A906032RN | 0261208450 | 1037368613 | `fb 00 70 64` (Unitronic Uni2+ file) | B | not bench-tested | — | KTAG |
+| 06A906032RN | 0261208450 | 1037368613 | `fb 00 70 64` (Unitronic Uni2+ file) | B | application: stub (as DL); **kernel: accepted** after `10 85` (immobilizer already off) | kernel **refuses** RequestUpload (`7F 35 11`); boot mode reads it | KTAG, bench |
 | 06A906032LQ | 0261207956 | 1037367519 | `fa 00 70 64` | B | not bench-tested | — | KTAG |
 | 06A906032HS | 0261207446 | 1037363354 | `fa 00 70 64` | B | ECU dead (corroded pins) | — | KTAG |
 | 06A906032LP | 0261207955 | 1037367518 | — | — | — | — | file only (Unitronic Stage 2) |
@@ -278,6 +278,15 @@ Measured on the 4B0906018CM, full 1 MB written and verified:
   three sectors in 120 s. Consistency read `0x00` after each power cycle. The 0x9C
   "successful" count rose by more than one per session (3 → 16 → 22), so it is not a
   plain session counter (**meaning unverified**).
+
+**06A906032RN** (bench 2026-12-07, Unitronic Uni2+ file, EEPROM immobilizer already `02`):
+same stub and kernel login; preconditions `0x00`, so `10 85` opened at once. Its kernel
+answers RequestUpload with `7F 35 11` (the stock DL kernel served it), so the backup came
+from boot mode: identical to the KTAG `032rn_uni2+.FLS`. In that file multipoint block 1
+(0x800000–0x803FFF) is stored one below its calculated value while block 3 over the same
+range matches; the ECU runs it. K-line write round trip as on the DL (one byte + corrected
+checksums, then the exact file back), and a final `flash` of the file reported all 19
+sectors unchanged.
 
 Precondition byte seen per ECU on this bench: 4B0906018CM, 8E0909518AK, 06AUNI032BT,
 06A906032HN/RN `0x00`; 06A906032DL (immobilizer on) and 07K906032S `0x02`.
