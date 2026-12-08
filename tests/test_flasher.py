@@ -15,7 +15,7 @@ from tests.synthetic_rom import make_rom_with_checksum
 class TestCommand:
     def test_default_template(self):
         argv = build_command(FlashSettings(), r"C:\roms\my tune.bin", "me7")
-        assert argv == ["vagflasher", "flash", "--ecu", "me7", "--interface", "j2534", r"C:\roms\my tune.bin"]
+        assert argv == ["vagflasher", "flash", "--ecu", "me7", "--interface", "kkl", r"C:\roms\my tune.bin"]
 
     def test_host_dll_dry_run_appended(self):
         s = FlashSettings(interface="funkbridge", host="192.168.4.1", dll=r"C:\op20\op20pt32.dll", dry_run=True)

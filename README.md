@@ -42,7 +42,8 @@ So: open and edit here, **Save and Flash…** hands the finished 1 MB file to
 VAGFlasher, VAGFlasher identifies the ECU, checks the part number, and
 programs it. If something goes wrong on the car side (cable, DLL, seed/key,
 erase), it is a VAGFlasher issue; if a map, patch or checksum is wrong, it is
-an issue here. Nothing in this repository opens a serial port or a J2534 DLL.
+an issue here. Nothing in this repository opens a serial port or a J2534 DLL:
+Save and Flash calls VAGFlasher's library for that.
 
 ---
 
@@ -181,25 +182,42 @@ follow-on work (fault-path `CDT*` codewords, save-and-flash) are in
 ### Save and Flash
 
 The **Save and Flash…** button (File menu, Ctrl+Shift+F) saves the ROM and
-hands the file to an external flasher. It refuses outright, with no "save
-anyway", when any checksum layer is invalid or the file is not a full 1 MB
-ME7 image, and it saves first when there are unsaved edits. The flasher is a
-command template under **Tools → Flasher Settings** (default
-`vagflasher flash --ecu {ecu} --interface {interface} {file}`; `{ecu}` is
-`me7` or `me711` from the loaded ROM, `--host` / `--dll` / `--dry-run` are
-added from the settings). The run happens in a log dialog whose Start button
-is the confirmation; the exit code is reported and anything other than 0 is
-shown as "flash NOT confirmed".
+flashes it. It refuses outright, with no "save anyway", when any checksum
+layer is invalid, the file is not a full 1 MB ME7 image, or KWPBridge is
+running (the two cannot share the K-line cable). It saves first when there are
+unsaved edits.
 
-MESevenTool itself never talks to the ECU. VAGFlasher's ME7 platform (KWP2000
-over a J2534 K-line cable) landed on 2026-11-30: it identifies the ECU, refuses
-a file whose part number does not match, and programs sector by sector. Its
-security-access key schedule is still PROVISIONAL until a bench ECU has
-accepted it, so install VAGFlasher from a clone with a 32-bit Python (the
-PassThru DLLs are 32-bit, see its README) and run
-`vagflasher identify --ecu me7 --interface j2534`, then a `--dry-run` and a
-`read`, on a bench ECU before trusting Save and Flash on a car. The template
-accepts any other KWP2000 flasher. Details: `docs/swap_preset_scope.md` §5.
+**With VAGFlasher installed** in the same Python (`pip install
+"vagflasher @ git+https://github.com/dspl1236/VAGFlasher"`), the flash runs
+in-process through VAGFlasher's job layer. MESevenTool carries no protocol code
+of its own. The dialog:
+
+- runs VAGFlasher's own checksum check on top of MESevenTool's;
+- shows a sector table (matched / erasing / writing / verified) and a
+  progress bar, with the library's log and hints (login stub, immobilizer
+  precondition, seed lockout);
+- has an **Identify ECU** button that reads the ident without writing;
+- honours **Cancel** until the first erase; from then on the cancel is refused
+  and the write runs to the end;
+- in **dry run** mode only checks the file and plans the sectors, without
+  connecting to the ECU.
+
+Set the interface (**KKL cable** with its COM port, or J2534) under
+**Tools → Flasher Settings**.
+
+**Without VAGFlasher**, or with back end "command" or a custom command, the
+file goes to a command template instead (default
+`vagflasher flash --ecu {ecu} --interface {interface} {file}`; `{ecu}` is
+`me7` or `me711` from the loaded ROM; `--host` / `--dll` / `--port` /
+`--dry-run` are added from the settings). It runs in a log dialog whose Start
+button is the confirmation, and any exit code other than 0 is shown as
+"flash NOT confirmed".
+
+VAGFlasher's ME7 K-line path has read, written and restored 06A906032DL and RN
+ECUs on an FT232R KKL cable (2026-12-05 to 12-07). On a new ECU, still run
+Identify, a dry run and a read on the bench before trusting Save and Flash on
+a car. Programming ME7.1.1 (07K) over K-line is refused by the ECU (CAN TP 2.0
+only). Details: `docs/swap_preset_scope.md` §5.
 
 ---
 
