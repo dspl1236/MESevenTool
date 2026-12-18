@@ -24,6 +24,8 @@ jobs:
         run: |
           pip install pytest pyflakes pyinstaller PyQt5
           pip install -e .
+          # Save and Flash runs VAGFlasher in-process; its tests need the library
+          pip install "vagflasher @ git+https://github.com/dspl1236/VAGFlasher@main"
 
       - name: Lint
         run: python -m pyflakes meseventool/ app/

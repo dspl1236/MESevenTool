@@ -1,0 +1,54 @@
+name: PR checks
+
+# Lint, tests and an EXE build for pull requests, with no release step.
+# ci.yml stays the main/tag workflow that publishes releases.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pytest pyflakes pyinstaller PyQt5
+          pip install -e .
+          # Save and Flash runs VAGFlasher in-process; its tests need the library
+          pip install "vagflasher @ git+https://github.com/dspl1236/VAGFlasher@main"
+
+      - name: Lint
+        run: python -m pyflakes meseventool/ app/
+
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/ -q
+
+      # Same spec and self-test as ci.yml, so a PR shows whether the release
+      # build would still work. The EXE is not uploaded anywhere.
+      - name: Build Windows EXE
+        run: pyinstaller --clean --noconfirm meseventool_gui.spec
+
+      - name: Verify EXE
+        shell: cmd
+        run: |
+          if not exist dist\MESevenTool.exe (echo MISSING && exit /b 1)
+          dist\MESevenTool.exe --selftest
+          if errorlevel 1 (echo SELFTEST FAILED && exit /b 1)
+          echo selftest ok
